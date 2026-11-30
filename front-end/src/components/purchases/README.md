@@ -40,8 +40,9 @@ O endpoint de pagamento deve executar, na mesma transação de banco de dados:
 
 ## Autenticação
 
-A rota `/controle-de-compras` está protegida por `AuthenticatedRouteGuard` em
-`src/App.tsx`: a sessão é validada em `GET /auth/me` e, sem token válido, o
-usuário é redirecionado para `/login`. As contas financeiras são carregadas
-somente de `GET /api/accounts` com o token do usuário; não há mais contas de
-demonstração.
+A rota `/controle-de-compras` segue o mesmo padrão das demais rotas internas:
+não há guarda de rota própria. A sessão é verificada pelas chamadas à API
+(`GET /auth/me`, `GET /purchases` e `GET /accounts`), que redirecionam para
+`/login` quando o token está ausente ou expirado. As contas financeiras são
+carregadas somente de `GET /api/accounts` com o token do usuário; não há mais
+contas de demonstração.
