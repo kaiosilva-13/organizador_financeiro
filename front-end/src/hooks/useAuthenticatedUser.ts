@@ -2,12 +2,22 @@ import { useEffect, useState } from "react";
 
 import { API_URL } from '../services/api';
 
+export type AuthenticatedUserState = {
+  userName: string;
+  isLoading: boolean;
+};
+
 /**
  * Carrega o nome do usuário autenticado para o cabeçalho das páginas internas.
  * A ausência de token (ou uma sessão inválida) redireciona para o login.
+ *
+ * `isLoading` começa como `true` e só é finalizado no `finally` da requisição,
+ * permitindo que a Navbar e a saudação do Dashboard exibam skeletons em vez de
+ * fallbacks como "Usuário" e "U".
  */
-export function useAuthenticatedUser() {
+export function useAuthenticatedUser(): AuthenticatedUserState {
   const [userName, setUserName] = useState("Usuário");
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
@@ -17,6 +27,11 @@ export function useAuthenticatedUser() {
 
       if (!token) {
         window.location.replace("/login");
+
+        if (isMounted) {
+          setIsLoading(false);
+        }
+
         return;
       }
 
@@ -42,6 +57,10 @@ export function useAuthenticatedUser() {
         if (isMounted) {
           setUserName("Usuário");
         }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     }
 
@@ -52,5 +71,5 @@ export function useAuthenticatedUser() {
     };
   }, []);
 
-  return userName;
+  return { userName, isLoading };
 }
