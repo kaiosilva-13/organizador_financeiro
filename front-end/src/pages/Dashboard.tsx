@@ -23,7 +23,11 @@ import DashboardSkeleton, {
 } from "../components/ui/DashboardSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
-import { cacheAccounts } from "../lib/accountsCache";
+import {
+  cacheAccounts,
+  getCachedAccounts,
+  shouldWaitForAccounts,
+} from "../lib/accountsCache";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import type { Account, NewAccountInput } from "../types/account";
 
@@ -62,7 +66,9 @@ function Dashboard() {
   const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
   const [activeNav, setActiveNav] = useState("overview");
   const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
-  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(() =>
+    shouldWaitForAccounts(),
+  );
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories] = useState<CategorySummary[]>([]);
@@ -77,7 +83,9 @@ function Dashboard() {
    * `activeAccountIndex` apontando para a conta exibida. `editingAccount`
    * guarda a conta aberta na modal de edição.
    */
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => getCachedAccounts() ?? [],
+  );
   const [activeAccountIndex, setActiveAccountIndex] = useState(0);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
@@ -192,8 +200,13 @@ function Dashboard() {
     };
   }, [transactions]);
 
-  const isLoading =
-    isLoadingProfile || isLoadingAccounts || isLoadingDashboard;
+  const hasAccounts = accounts.length > 0;
+
+  // Sem contas, não há dados financeiros para carregar na visão geral. Nesse
+  // caso, o layout real (com estados vazios) aparece imediatamente, sem
+  // esperar pela resposta de GET /dashboard/overview.
+  const isContentLoading =
+    isLoadingAccounts || (hasAccounts && isLoadingDashboard);
 
   const hasPurchases = purchases.length > 0;
   const hasCategories = categories.length > 0;
@@ -392,7 +405,7 @@ function Dashboard() {
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          {isLoading ? (
+          {isLoadingProfile ? (
             <DashboardGreetingSkeleton />
           ) : (
             <div>
@@ -416,7 +429,7 @@ function Dashboard() {
           </button>
         </header>
 
-        {isLoading ? (
+        {isContentLoading ? (
           <DashboardSkeleton />
         ) : (
           <>
