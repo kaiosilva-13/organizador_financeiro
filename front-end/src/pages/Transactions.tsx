@@ -13,6 +13,11 @@ import Skeleton from "../components/ui/Skeleton";
 import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
+import {
+  cacheAccounts,
+  getCachedAccounts,
+  shouldWaitForAccounts,
+} from "../lib/accountsCache";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import { EMPTY_TRANSACTION_FILTERS } from "../lib/transactions";
 import {
@@ -84,9 +89,15 @@ function TransactionsAccountBarSkeleton() {
 function Transactions() {
   const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => getCachedAccounts() ?? [],
+  );
   const [selectedAccountId, setSelectedAccountId] = useState("");
-  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
+  // Se a lista de contas já é conhecida, não há motivo para exibir o skeleton
+  // do cabeçalho — especialmente quando ela está vazia.
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(() =>
+    shouldWaitForAccounts(),
+  );
   const [accountsError, setAccountsError] = useState("");
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
 
@@ -176,6 +187,7 @@ function Transactions() {
           return;
         }
 
+        cacheAccounts(normalizedAccounts);
         setAccounts(normalizedAccounts);
         setAccountsError("");
       } catch (error) {
@@ -462,7 +474,9 @@ function Transactions() {
           balance: Number(data.balance ?? input.balance),
         };
 
-        setAccounts((currentAccounts) => [...currentAccounts, savedAccount]);
+        const nextAccounts = [...accounts, savedAccount];
+        setAccounts(nextAccounts);
+        cacheAccounts(nextAccounts);
         setSelectedAccountId(savedAccount.id);
         setPage(1);
         setIsAccountModalOpen(false);
@@ -476,7 +490,7 @@ function Transactions() {
         );
       }
     },
-    [],
+    [accounts],
   );
 
   return (

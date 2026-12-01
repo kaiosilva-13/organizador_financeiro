@@ -7,6 +7,7 @@ import type {
   TransactionType,
 } from "../types/transaction";
 import { API_URL } from '../services/api';
+import { cacheAccounts } from "./accountsCache";
 import { parseFilterAmount } from "./transactions";
 
 /**
@@ -99,11 +100,14 @@ async function request<T>(
 export async function fetchAccounts(): Promise<Account[]> {
   const data = await request<Account[]>("/accounts");
 
-  return data.map((account) => ({
+  const accounts = data.map((account) => ({
     ...account,
     id: String(account.id),
     balance: Number(account.balance),
   }));
+
+  cacheAccounts(accounts);
+  return accounts;
 }
 
 export function fetchCategories(): Promise<TransactionCategory[]> {
