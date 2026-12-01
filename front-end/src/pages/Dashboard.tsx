@@ -23,6 +23,7 @@ import DashboardSkeleton, {
 } from "../components/ui/DashboardSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
+import { cacheAccounts } from "../lib/accountsCache";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import type { Account, NewAccountInput } from "../types/account";
 
@@ -109,6 +110,8 @@ function Dashboard() {
           id: String(account.id),
           balance: Number(account.balance),
         }));
+
+        cacheAccounts(normalizedAccounts);
 
         if (isMounted) {
           setAccounts(normalizedAccounts);
@@ -279,6 +282,7 @@ function Dashboard() {
         }));
 
         setAccounts(refreshedAccounts);
+        cacheAccounts(refreshedAccounts);
 
         const updatedIndex = refreshedAccounts.findIndex(
           (account) => account.id === savedId
@@ -346,6 +350,7 @@ function Dashboard() {
       );
 
       setAccounts(remainingAccounts);
+      cacheAccounts(remainingAccounts);
 
       // O servidor remove as movimentações (e seus comprovantes) da conta
       // excluída.

@@ -12,6 +12,11 @@ import PurchaseSummaryCard from "../components/purchases/PurchaseSummaryCard";
 import { PurchaseSummarySkeleton } from "../components/ui/CardGridSkeleton";
 import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
+import {
+  cacheAccounts,
+  getCachedAccounts,
+  isAccountsKnownEmpty,
+} from "../lib/accountsCache";
 import { formatCurrency } from "../lib/currency";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import {
@@ -35,10 +40,16 @@ function PurchasesControl() {
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(
     null,
   );
-  const [isLoading, setIsLoading] = useState(true);
+  // Sem contas conhecidas, não há compras a carregar: evita o skeleton e
+  // mostra o estado vazio imediatamente.
+  const [isLoading, setIsLoading] = useState(
+    () => !isAccountsKnownEmpty(),
+  );
   const [loadError, setLoadError] = useState("");
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => getCachedAccounts() ?? [],
+  );
   const [feedback, setFeedback] = useState("");
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -117,15 +128,16 @@ function PurchasesControl() {
         }
 
         const data: Account[] = await response.json();
+        const normalizedAccounts = data.map((account) => ({
+          ...account,
+          id: String(account.id),
+          balance: Number(account.balance),
+        }));
+
+        cacheAccounts(normalizedAccounts);
 
         if (isMounted) {
-          setAccounts(
-            data.map((account) => ({
-              ...account,
-              id: String(account.id),
-              balance: Number(account.balance),
-            })),
-          );
+          setAccounts(normalizedAccounts);
         }
       } catch (error) {
         console.error("Erro ao carregar contas do Controle de Compras:", error);
@@ -232,13 +244,14 @@ function PurchasesControl() {
         ),
       );
 
-      setAccounts((currentAccounts) =>
-        currentAccounts.map((currentAccount) =>
-          currentAccount.id === result.accountId
-            ? { ...currentAccount, balance: result.accountBalance }
-            : currentAccount,
-        ),
+      const updatedAccounts = accounts.map((currentAccount) =>
+        currentAccount.id === result.accountId
+          ? { ...currentAccount, balance: result.accountBalance }
+          : currentAccount,
       );
+
+      setAccounts(updatedAccounts);
+      cacheAccounts(updatedAccounts);
 
       setPayingInstallment(null);
       setFeedback(

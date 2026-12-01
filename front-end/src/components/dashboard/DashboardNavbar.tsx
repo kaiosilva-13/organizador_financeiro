@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, Menu, Settings, X } from "lucide-react";
 
 import logoImg from "../../assets/logo_projeto.png";
+import { clearCachedAccounts } from "../../lib/accountsCache";
 
 export type DashboardNavItem = {
   key: string;
@@ -44,6 +45,7 @@ function DashboardNavbar({
 
   function handleLogout() {
     localStorage.removeItem("access_token");
+    clearCachedAccounts();
     navigate("/login", { replace: true });
   }
 

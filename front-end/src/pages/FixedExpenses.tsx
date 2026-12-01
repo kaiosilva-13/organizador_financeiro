@@ -16,6 +16,11 @@ import Skeleton from "../components/ui/Skeleton";
 import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
+import {
+  cacheAccounts,
+  getCachedAccounts,
+  shouldWaitForAccounts,
+} from "../lib/accountsCache";
 import { formatCurrency } from "../lib/currency";
 import {
   getTodayISO,
@@ -57,8 +62,14 @@ import type {
 function FixedExpenses() {
   const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => getCachedAccounts() ?? [],
+  );
+  // Se a lista de contas já é conhecida, o carregamento da faixa de saldos não
+  // precisa de skeleton — especialmente quando ela está vazia.
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(() =>
+    shouldWaitForAccounts(),
+  );
   const [accountsError, setAccountsError] = useState("");
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [lastPayment, setLastPayment] = useState<{
@@ -169,7 +180,10 @@ function FixedExpenses() {
     return () => window.clearTimeout(timer);
   }, [actionError]);
 
-  const isLoading = isLoadingAccounts || isLoadingExpenses;
+  // Sem contas, não há saldos nem gastos fixos para carregar: o estado vazio
+  // pode aparecer imediatamente, sem skeleton.
+  const isLoading =
+    isLoadingAccounts || (accounts.length > 0 && isLoadingExpenses);
   const loadError = accountsError || expensesError;
   const sortedExpenses = useMemo(() => sortFixedExpenses(expenses), [expenses]);
   const hasAccounts = accounts.length > 0;
@@ -429,7 +443,9 @@ function FixedExpenses() {
         balance: Number(data.balance ?? input.balance),
       };
 
-      setAccounts((currentAccounts) => [...currentAccounts, savedAccount]);
+      const nextAccounts = [...accounts, savedAccount];
+      setAccounts(nextAccounts);
+      cacheAccounts(nextAccounts);
       setIsAccountModalOpen(false);
       setFeedback("Conta financeira cadastrada com sucesso.");
     } catch (error) {
@@ -441,7 +457,7 @@ function FixedExpenses() {
           : "Ocorreu um erro ao cadastrar a conta.",
       );
     }
-  }, []);
+  }, [accounts]);
 
   return (
     <div className="min-h-svh bg-slate-50">
