@@ -8,6 +8,8 @@ import {
 
 import type { AdminUser } from "../../types/admin";
 import TransactionsEmptyState from "../transactions/TransactionsEmptyState";
+import Skeleton from "../ui/Skeleton";
+import TableSkeleton from "../ui/TableSkeleton";
 
 type AdminUsersTableProps = {
   users: AdminUser[];
@@ -117,20 +119,23 @@ function AdminUsersTable({
           </div>
         </div>
 
-        <span className="inline-flex w-fit items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-[#4F26E9]">
-          {totalUsers} {badgeNoun}
-        </span>
+        {isLoading ? (
+          <Skeleton className="h-6 w-24 rounded-full" />
+        ) : (
+          <span className="inline-flex w-fit items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-[#4F26E9]">
+            {totalUsers} {badgeNoun}
+          </span>
+        )}
       </header>
 
       {isLoading ? (
-        <div className="space-y-3 p-5" aria-label="Carregando usuários">
-          {Array.from({ length: 5 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-12 animate-pulse rounded-xl bg-slate-100"
-            />
-          ))}
-        </div>
+        <TableSkeleton
+          rows={6}
+          columns={4}
+          embedded
+          showHeader={false}
+          showFooter={false}
+        />
       ) : users.length === 0 ? (
         <TransactionsEmptyState
           compact
@@ -258,38 +263,55 @@ function AdminUsersTable({
       )}
 
       <footer className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="flex items-center gap-2 text-xs text-slate-500">
-          <UserRound size={14} aria-hidden="true" className="text-slate-400" />
-          {totalUsers} {userNoun}
-        </p>
+        {isLoading ? (
+          <>
+            <Skeleton className="h-3 w-32" />
 
-        <div className="flex items-center justify-between gap-3 sm:justify-end">
-          <p className="text-xs font-medium text-slate-500">
-            Página {currentPage} de {totalPages}
-          </p>
+            <div className="flex items-center justify-between gap-3 sm:justify-end">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="h-8 w-20 rounded-md" />
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="flex items-center gap-2 text-xs text-slate-500">
+              <UserRound
+                size={14}
+                aria-hidden="true"
+                className="text-slate-400"
+              />
+              {totalUsers} {userNoun}
+            </p>
 
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onPageChange(currentPage - 1)}
-              disabled={currentPage <= 1}
-              aria-label="Página anterior"
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-[#4F26E9] hover:text-[#4F26E9] disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:border-slate-100 disabled:hover:text-slate-300"
-            >
-              <ChevronLeft size={16} aria-hidden="true" />
-            </button>
+            <div className="flex items-center justify-between gap-3 sm:justify-end">
+              <p className="text-xs font-medium text-slate-500">
+                Página {currentPage} de {totalPages}
+              </p>
 
-            <button
-              type="button"
-              onClick={() => onPageChange(currentPage + 1)}
-              disabled={currentPage >= totalPages}
-              aria-label="Próxima página"
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-[#4F26E9] hover:text-[#4F26E9] disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:border-slate-100 disabled:hover:text-slate-300"
-            >
-              <ChevronRight size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onPageChange(currentPage - 1)}
+                  disabled={currentPage <= 1}
+                  aria-label="Página anterior"
+                  className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-[#4F26E9] hover:text-[#4F26E9] disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:border-slate-100 disabled:hover:text-slate-300"
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onPageChange(currentPage + 1)}
+                  disabled={currentPage >= totalPages}
+                  aria-label="Próxima página"
+                  className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition hover:border-[#4F26E9] hover:text-[#4F26E9] disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 disabled:hover:border-slate-100 disabled:hover:text-slate-300"
+                >
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </footer>
     </section>
   );

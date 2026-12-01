@@ -11,6 +11,9 @@ import FixedExpensesAccountBalances from "../components/fixedExpenses/FixedExpen
 import FixedExpensesTable from "../components/fixedExpenses/FixedExpensesTable";
 import AccountModal from "../components/modals/AccountModal";
 import TransactionsEmptyState from "../components/transactions/TransactionsEmptyState";
+import { AccountBalancesSkeleton } from "../components/ui/CardGridSkeleton";
+import Skeleton from "../components/ui/Skeleton";
+import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
 import { formatCurrency } from "../lib/currency";
@@ -462,15 +465,20 @@ function FixedExpenses() {
             </p>
           </div>
 
-          {!isLoading && !loadError && activeAccount && (
-            <button
-              type="button"
-              onClick={handleOpenCreateExpense}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-5 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99]"
-            >
-              <Plus size={18} aria-hidden="true" />
-              Cadastrar Gasto Fixo
-            </button>
+          {isLoading ? (
+            <Skeleton className="h-11 w-44 rounded-lg" />
+          ) : (
+            !loadError &&
+            activeAccount && (
+              <button
+                type="button"
+                onClick={handleOpenCreateExpense}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-5 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99]"
+              >
+                <Plus size={18} aria-hidden="true" />
+                Cadastrar Gasto Fixo
+              </button>
+            )
           )}
         </header>
 
@@ -523,9 +531,16 @@ function FixedExpenses() {
         )}
 
         {isLoading && (
-          <div className="mt-6 space-y-4" aria-label="Carregando gastos fixos">
-            <div className="h-[118px] animate-pulse rounded-2xl border border-slate-200 bg-white" />
-            <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+          <div className="mt-6 flex flex-col gap-4">
+            <AccountBalancesSkeleton />
+            <TableSkeleton
+              rows={5}
+              columns={5}
+              title="Gastos fixos cadastrados"
+              subtitle="Acompanhe vencimentos, status e pagamentos mensais."
+              footerVariant="info"
+              breakpoint="lg"
+            />
           </div>
         )}
 
