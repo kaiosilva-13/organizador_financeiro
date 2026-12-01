@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
+import Skeleton from "../ui/Skeleton";
+
 export type AdminMetricTone = "brand" | "blue" | "emerald" | "amber";
 
 type AdminMetricCardProps = {
@@ -33,7 +35,10 @@ function AdminMetricCard({
   isLoading = false,
 }: AdminMetricCardProps) {
   return (
-    <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md">
+    <article
+      aria-busy={isLoading}
+      className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md"
+    >
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-semibold text-slate-700">{label}</p>
 
@@ -44,13 +49,13 @@ function AdminMetricCard({
         </span>
       </div>
 
-      <p
-        className={`mt-4 text-3xl font-bold tracking-tight ${
-          isLoading ? "animate-pulse text-slate-300" : "text-[#0B0B45]"
-        }`}
-      >
-        {isLoading ? "—" : new Intl.NumberFormat("pt-BR").format(value)}
-      </p>
+      {isLoading ? (
+        <Skeleton className="mt-4 h-8 w-16" />
+      ) : (
+        <p className="mt-4 text-3xl font-bold tracking-tight text-[#0B0B45]">
+          {new Intl.NumberFormat("pt-BR").format(value)}
+        </p>
+      )}
 
       <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
         Total registrado no Organizaê
