@@ -9,6 +9,8 @@ import TransactionModal from "../components/transactions/TransactionModal";
 import TransactionsAccountBar from "../components/transactions/TransactionsAccountBar";
 import TransactionsEmptyState from "../components/transactions/TransactionsEmptyState";
 import TransactionsTable from "../components/transactions/TransactionsTable";
+import Skeleton from "../components/ui/Skeleton";
+import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
@@ -50,8 +52,37 @@ import type {
 
 const PAGE_SIZE = 6;
 
+function TransactionsAccountBarSkeleton() {
+  return (
+    <section
+      role="status"
+      aria-label="Carregando conta selecionada"
+      className="mt-6 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:flex-row lg:items-center lg:justify-between"
+    >
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <Skeleton className="h-12 w-12 shrink-0 rounded-xl" />
+
+        <div className="min-w-0 flex-1">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="mt-2 h-10 w-full max-w-[300px] rounded-lg" />
+          <Skeleton className="mt-2 h-3 w-40" />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+        <div>
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="mt-1 h-7 w-32" />
+        </div>
+
+        <Skeleton className="h-10 w-28 rounded-lg" />
+      </div>
+    </section>
+  );
+}
+
 function Transactions() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
@@ -454,6 +485,7 @@ function Transactions() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey="transactions"
         userName={userName}
+        isLoadingUser={isLoadingProfile}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -469,23 +501,45 @@ function Transactions() {
             </p>
           </div>
 
-          {!isLoadingAccounts && activeAccount && (
-            <button
-              type="button"
-              onClick={handleOpenNewTransaction}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-5 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99]"
-            >
-              <Plus size={18} aria-hidden="true" />
-              Nova Movimentação
-            </button>
+          {isLoadingAccounts ? (
+            <Skeleton className="h-11 w-44 rounded-lg" />
+          ) : (
+            activeAccount && (
+              <button
+                type="button"
+                onClick={handleOpenNewTransaction}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-5 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99]"
+              >
+                <Plus size={18} aria-hidden="true" />
+                Nova Movimentação
+              </button>
+            )
           )}
         </header>
 
         {isLoadingAccounts && (
-          <div className="mt-6 space-y-4" aria-label="Carregando contas">
-            <div className="h-[118px] animate-pulse rounded-2xl border border-slate-200 bg-white" />
-            <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-          </div>
+          <>
+            <TransactionsAccountBarSkeleton />
+
+            <div className="mt-6">
+              <TransactionFilters
+                values={filters}
+                categories={categories}
+                hasActiveFilters={hasActiveFilters}
+                onChange={handleFilterChange}
+                onClear={handleClearFilters}
+              />
+            </div>
+
+            <div className="mt-6">
+              <TableSkeleton
+                rows={6}
+                columns={7}
+                title="Histórico de movimentações"
+                subtitle="Todas as receitas e despesas da conta selecionada"
+              />
+            </div>
+          </>
         )}
 
         {!isLoadingAccounts && accountsError && (
@@ -553,9 +607,15 @@ function Transactions() {
 
             <div className="mt-6">
               {isLoadingTransactions ? (
-                <div
-                  className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white"
-                  aria-label="Carregando movimentações"
+                <TableSkeleton
+                  rows={6}
+                  columns={7}
+                  title="Histórico de movimentações"
+                  subtitle={
+                    hasActiveFilters
+                      ? "Resultados conforme os filtros aplicados"
+                      : "Todas as receitas e despesas da conta selecionada"
+                  }
                 />
               ) : (
                 <>

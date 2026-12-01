@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { AlertCircle, Loader2, Plus } from "lucide-react";
+import { AlertCircle, Plus } from "lucide-react";
 
 import DashboardNavbar from "../components/dashboard/DashboardNavbar";
 import DeletePurchaseModal from "../components/purchases/DeletePurchaseModal";
@@ -9,6 +9,8 @@ import PurchaseEmptyState from "../components/purchases/PurchaseEmptyState";
 import PurchaseFormModal from "../components/purchases/PurchaseFormModal";
 import PurchaseInstallmentsTable from "../components/purchases/PurchaseInstallmentsTable";
 import PurchaseSummaryCard from "../components/purchases/PurchaseSummaryCard";
+import { PurchaseSummarySkeleton } from "../components/ui/CardGridSkeleton";
+import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { formatCurrency } from "../lib/currency";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
@@ -28,7 +30,7 @@ import type {
 } from "../types/purchase";
 
 function PurchasesControl() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(
     null,
@@ -289,6 +291,7 @@ function PurchasesControl() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey="purchases"
         userName={userName}
+        isLoadingUser={isLoadingProfile}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -322,12 +325,16 @@ function PurchasesControl() {
 
         <div className="mt-8">
           {isLoading ? (
-            <div
-              role="status"
-              className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-16 text-sm text-slate-500 shadow-sm"
-            >
-              <Loader2 size={18} aria-hidden="true" className="animate-spin" />
-              Carregando compras...
+            <div className="flex flex-col gap-5">
+              <PurchaseSummarySkeleton />
+              <TableSkeleton
+                rows={5}
+                columns={5}
+                rounded="xl"
+                title="Prestações da compra"
+                showFooter={false}
+                breakpoint="lg"
+              />
             </div>
           ) : loadError ? (
             <div

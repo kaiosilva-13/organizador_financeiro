@@ -32,7 +32,7 @@ function formatDisplayNumber(value: number) {
  * por isso a página não depende do back-end para exibir o catálogo.
  */
 function FinancialInsights() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedInsight, setSelectedInsight] =
     useState<FinancialInsight | null>(null);
@@ -66,6 +66,7 @@ function FinancialInsights() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey="insights"
         userName={userName}
+        isLoadingUser={isLoadingProfile}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
