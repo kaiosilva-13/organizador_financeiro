@@ -52,7 +52,7 @@ import type {
  * exclusão do gasto fixo preserva as movimentações já realizadas.
  */
 function FixedExpenses() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
@@ -446,6 +446,7 @@ function FixedExpenses() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey="fixed-expenses"
         userName={userName}
+        isLoadingUser={isLoadingProfile}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">

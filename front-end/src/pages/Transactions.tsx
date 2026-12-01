@@ -51,7 +51,7 @@ import type {
 const PAGE_SIZE = 6;
 
 function Transactions() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
@@ -454,6 +454,7 @@ function Transactions() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey="transactions"
         userName={userName}
+        isLoadingUser={isLoadingProfile}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">

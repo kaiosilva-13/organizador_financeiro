@@ -28,7 +28,7 @@ import type {
 } from "../types/purchase";
 
 function PurchasesControl() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(
     null,
@@ -289,6 +289,7 @@ function PurchasesControl() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey="purchases"
         userName={userName}
+        isLoadingUser={isLoadingProfile}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
