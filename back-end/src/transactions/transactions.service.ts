@@ -19,6 +19,9 @@ import { Movimentacao } from './transaction.entity';
 
 const TYPE_TO_DB = { income: 'RECEITA', expense: 'DESPESA' } as const;
 
+const INSUFFICIENT_BALANCE_MESSAGE =
+  'Saldo insuficiente na conta para realizar esta movimentação.';
+
 const ACCENTED = 'áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ';
 const UNACCENTED = 'aaaaaeeeeiiiiooooouuuucaaaaaeeeeiiiiooooouuuuc';
 
@@ -188,6 +191,7 @@ export class TransactionsService {
         userId,
         dto.accountId,
         signedCents(TYPE_TO_DB[dto.type], dto.amount),
+        INSUFFICIENT_BALANCE_MESSAGE,
       );
 
       const { id } = await manager.save(
@@ -276,6 +280,7 @@ export class TransactionsService {
             userId,
             existing.idContaFinanceira,
             balanceDelta,
+            'Saldo insuficiente na conta para salvar esta alteração.',
           );
         }
 
@@ -299,11 +304,14 @@ export class TransactionsService {
         throw new NotFoundException('Movimentação não encontrada.');
       }
 
+      // Excluir uma receita estorna o valor: se ele já foi gasto, o saldo
+      // ficaria negativo e a exclusão é bloqueada.
       await this.applyBalanceDelta(
         manager,
         userId,
         existing.idContaFinanceira,
         -signedCents(existing.tipo, existing.valor),
+        'Não é possível excluir esta movimentação porque o saldo da conta ficaria negativo.',
       );
 
       // O comprovante fica na própria linha, então sai junto com a movimentação.
@@ -341,24 +349,45 @@ export class TransactionsService {
   /**
    * O saldo é calculado no servidor: cada alteração atualiza `saldo_atual` de
    * forma atômica, na mesma transação da movimentação.
+   *
+   * Regra de negócio: o saldo nunca pode ficar negativo. Quando a alteração é
+   * um débito, a própria condição do `UPDATE` (`saldo_atual + delta >= 0`)
+   * impede a operação, o que também evita corrida entre requisições
+   * simultâneas. Ao lançar a exceção, a transação inteira é desfeita.
    */
   private async applyBalanceDelta(
     manager: EntityManager,
     userId: number,
     accountId: number,
     deltaInCents: number,
+    insufficientBalanceMessage = INSUFFICIENT_BALANCE_MESSAGE,
   ) {
-    const result = await manager
+    const query = manager
       .createQueryBuilder()
       .update(ContaFinanceira)
       .set({ saldoAtual: () => 'saldo_atual + :delta' })
       .where('id = :accountId AND id_usuario = :userId', { accountId, userId })
-      .setParameter('delta', (deltaInCents / 100).toFixed(2))
-      .execute();
+      .setParameter('delta', (deltaInCents / 100).toFixed(2));
 
-    if (!result.affected) {
+    if (deltaInCents < 0) {
+      query.andWhere('saldo_atual + :delta >= 0');
+    }
+
+    const result = await query.execute();
+
+    if (result.affected) {
+      return;
+    }
+
+    const accountExists = await manager.count(ContaFinanceira, {
+      where: { id: accountId, usuario: { id: userId } },
+    });
+
+    if (!accountExists) {
       throw new NotFoundException('Conta não encontrada.');
     }
+
+    throw new BadRequestException(insufficientBalanceMessage);
   }
 
   private toResponse(transaction: Movimentacao) {

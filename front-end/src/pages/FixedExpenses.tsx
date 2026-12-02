@@ -21,7 +21,11 @@ import {
   getCachedAccounts,
   shouldWaitForAccounts,
 } from "../lib/accountsCache";
-import { formatCurrency } from "../lib/currency";
+import {
+  INSUFFICIENT_BALANCE_MESSAGE,
+  formatCurrency,
+  wouldOverdraw,
+} from "../lib/currency";
 import {
   getTodayISO,
   hasPaymentInMonth,
@@ -294,6 +298,11 @@ function FixedExpenses() {
 
       if (hasPaymentInMonth(payingExpense)) {
         throw new Error("Este gasto fixo já foi pago no mês atual.");
+      }
+
+      // O servidor valida de novo; aqui só evitamos a ida e volta à API.
+      if (wouldOverdraw(selectedAccount.balance, -payingExpense.estimatedAmount)) {
+        throw new Error(INSUFFICIENT_BALANCE_MESSAGE);
       }
 
       /*
