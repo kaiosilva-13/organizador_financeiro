@@ -18,6 +18,7 @@ import {
   getCachedAccounts,
   shouldWaitForAccounts,
 } from "../lib/accountsCache";
+import { INSUFFICIENT_BALANCE_MESSAGE, wouldOverdraw } from "../lib/currency";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import { EMPTY_TRANSACTION_FILTERS } from "../lib/transactions";
 import {
@@ -348,6 +349,21 @@ function Transactions() {
     async (input: TransactionFormInput) => {
       if (!activeAccount) {
         throw new Error("Selecione uma conta financeira para continuar.");
+      }
+
+      // Efeito da movimentação no saldo: receita soma, despesa subtrai. Na
+      // edição vale só a diferença para o valor/tipo anteriores. O servidor
+      // valida de novo; aqui só evitamos a ida e volta à API.
+      const signedAmount = (type: string, amount: number) =>
+        type === "income" ? amount : -amount;
+      const balanceDelta =
+        signedAmount(input.type, input.amount) -
+        (editingTransaction
+          ? signedAmount(editingTransaction.type, editingTransaction.amount)
+          : 0);
+
+      if (wouldOverdraw(activeAccount.balance, balanceDelta)) {
+        throw new Error(INSUFFICIENT_BALANCE_MESSAGE);
       }
 
       let resolvedCategory =

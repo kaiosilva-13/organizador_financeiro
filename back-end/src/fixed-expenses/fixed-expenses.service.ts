@@ -24,6 +24,9 @@ import { GastoFixo } from './fixed-expense.entity';
 const FIXED_EXPENSE_CATEGORY = 'Gastos Fixos';
 const FIXED_EXPENSE_CATEGORY_COLOR = '#030862';
 
+const INSUFFICIENT_BALANCE_MESSAGE =
+  'Saldo insuficiente na conta para realizar este pagamento.';
+
 /** Linha devolvida pelo JOIN de pagamentos (movimentacao + conta + categoria). */
 interface PaymentRow {
   id_movimentacao: number;
@@ -489,24 +492,46 @@ export class FixedExpensesService {
     );
   }
 
-  /** Mesmo cálculo de saldo das movimentações: atômico, na mesma transação. */
+  /**
+   * Mesmo cálculo de saldo das movimentações: atômico, na mesma transação.
+   *
+   * Regra de negócio: o saldo nunca pode ficar negativo. A condição
+   * `saldo_atual + delta >= 0` no próprio `UPDATE` bloqueia o pagamento quando
+   * o saldo é insuficiente (inclusive com requisições simultâneas) e a
+   * exceção desfaz a transação inteira: nada é debitado nem registrado.
+   */
   private async applyBalanceDelta(
     manager: EntityManager,
     userId: number,
     accountId: number,
     deltaInCents: number,
   ) {
-    const result = await manager
+    const query = manager
       .createQueryBuilder()
       .update(ContaFinanceira)
       .set({ saldoAtual: () => 'saldo_atual + :delta' })
       .where('id = :accountId AND id_usuario = :userId', { accountId, userId })
-      .setParameter('delta', (deltaInCents / 100).toFixed(2))
-      .execute();
+      .setParameter('delta', (deltaInCents / 100).toFixed(2));
 
-    if (!result.affected) {
+    if (deltaInCents < 0) {
+      query.andWhere('saldo_atual + :delta >= 0');
+    }
+
+    const result = await query.execute();
+
+    if (result.affected) {
+      return;
+    }
+
+    const accountExists = await manager.count(ContaFinanceira, {
+      where: { id: accountId, usuario: { id: userId } },
+    });
+
+    if (!accountExists) {
       throw new NotFoundException('Conta não encontrada.');
     }
+
+    throw new BadRequestException(INSUFFICIENT_BALANCE_MESSAGE);
   }
 
   private toPayment(row: PaymentRow) {
