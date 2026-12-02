@@ -20,6 +20,9 @@ import { ControleCompra } from './purchase.entity';
 const PURCHASE_CATEGORY = 'Compra Parcelada';
 const PURCHASE_CATEGORY_COLOR = '#9333EA';
 
+const INSUFFICIENT_BALANCE_MESSAGE =
+  'Saldo insuficiente na conta para realizar este pagamento.';
+
 /** Limite de parcelas (30 anos) para evitar cronogramas absurdos. */
 const MAX_INSTALLMENTS = 360;
 
@@ -463,24 +466,47 @@ export class PurchasesService {
     );
   }
 
-  /** Mesmo cálculo de saldo das movimentações: atômico, na mesma transação. */
+  /**
+   * Mesmo cálculo de saldo das movimentações: atômico, na mesma transação.
+   *
+   * Regra de negócio: o saldo nunca pode ficar negativo. A condição
+   * `saldo_atual + delta >= 0` no próprio `UPDATE` bloqueia o pagamento quando
+   * o saldo é insuficiente (inclusive com requisições simultâneas) e a
+   * exceção desfaz a transação inteira: a parcela não é marcada como paga e
+   * nada é debitado nem registrado.
+   */
   private async applyBalanceDelta(
     manager: EntityManager,
     userId: number,
     accountId: number,
     deltaInCents: number,
   ) {
-    const result = await manager
+    const query = manager
       .createQueryBuilder()
       .update(ContaFinanceira)
       .set({ saldoAtual: () => 'saldo_atual + :delta' })
       .where('id = :accountId AND id_usuario = :userId', { accountId, userId })
-      .setParameter('delta', (deltaInCents / 100).toFixed(2))
-      .execute();
+      .setParameter('delta', (deltaInCents / 100).toFixed(2));
 
-    if (!result.affected) {
+    if (deltaInCents < 0) {
+      query.andWhere('saldo_atual + :delta >= 0');
+    }
+
+    const result = await query.execute();
+
+    if (result.affected) {
+      return;
+    }
+
+    const accountExists = await manager.count(ContaFinanceira, {
+      where: { id: accountId, usuario: { id: userId } },
+    });
+
+    if (!accountExists) {
       throw new NotFoundException('Conta não encontrada.');
     }
+
+    throw new BadRequestException(INSUFFICIENT_BALANCE_MESSAGE);
   }
 
   private toResponse(purchase: ControleCompra, payments: PaymentRow[]) {

@@ -21,3 +21,20 @@ export function parseCurrencyInput(value: string): number {
 
   return digits ? Number(digits) / 100 : 0;
 }
+
+/** Mensagem padrão quando uma operação deixaria o saldo da conta negativo. */
+export const INSUFFICIENT_BALANCE_MESSAGE =
+  "Saldo insuficiente na conta para realizar esta operação.";
+
+/**
+ * Indica se aplicar `delta` (negativo = débito) deixaria o saldo negativo.
+ * Compara em centavos para evitar erros de ponto flutuante. É apenas uma
+ * checagem antecipada para a interface: a regra definitiva fica no servidor.
+ */
+export function wouldOverdraw(balance: number, delta: number): boolean {
+  if (delta >= 0) {
+    return false;
+  }
+
+  return Math.round(balance * 100) + Math.round(delta * 100) < 0;
+}

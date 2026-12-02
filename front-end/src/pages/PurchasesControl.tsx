@@ -17,7 +17,11 @@ import {
   getCachedAccounts,
   isAccountsKnownEmpty,
 } from "../lib/accountsCache";
-import { formatCurrency } from "../lib/currency";
+import {
+  INSUFFICIENT_BALANCE_MESSAGE,
+  formatCurrency,
+  wouldOverdraw,
+} from "../lib/currency";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import {
   createPurchase,
@@ -230,6 +234,12 @@ function PurchasesControl() {
       if (!account) {
         throw new Error("Selecione uma conta financeira válida.");
       }
+
+      // O servidor valida de novo; aqui só evitamos a ida e volta à API.
+      if (wouldOverdraw(account.balance, -installment.amount)) {
+        throw new Error(INSUFFICIENT_BALANCE_MESSAGE);
+      }
+
       const result = await payPurchaseInstallment(
         purchase.id,
         installment.id,
