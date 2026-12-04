@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { AlertCircle, Plus } from "lucide-react";
+import { AlertCircle, Plus, Wallet } from "lucide-react";
 
 import DashboardNavbar from "../components/dashboard/DashboardNavbar";
+import AccountModal from "../components/modals/AccountModal";
 import DeletePurchaseModal from "../components/purchases/DeletePurchaseModal";
 import PayInstallmentModal from "../components/purchases/PayInstallmentModal";
 import PurchaseEmptyState from "../components/purchases/PurchaseEmptyState";
 import PurchaseFormModal from "../components/purchases/PurchaseFormModal";
 import PurchaseInstallmentsTable from "../components/purchases/PurchaseInstallmentsTable";
 import PurchaseSummaryCard from "../components/purchases/PurchaseSummaryCard";
+import TransactionsEmptyState from "../components/transactions/TransactionsEmptyState";
 import { PurchaseSummarySkeleton } from "../components/ui/CardGridSkeleton";
+import Skeleton from "../components/ui/Skeleton";
 import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import {
   cacheAccounts,
   getCachedAccounts,
-  isAccountsKnownEmpty,
+  shouldWaitForAccounts,
 } from "../lib/accountsCache";
 import {
   INSUFFICIENT_BALANCE_MESSAGE,
@@ -29,8 +32,13 @@ import {
   fetchPurchases,
   payPurchaseInstallment,
 } from "../lib/purchasesApi";
+import {
+  setPurchasesEmptyState,
+  shouldWaitForPurchases,
+} from "../lib/purchasesCache";
+import { fetchAccounts } from "../lib/transactionsApi";
 import { API_URL } from "../services/api";
-import type { Account } from "../types/account";
+import type { Account, NewAccountInput } from "../types/account";
 import type {
   InstallmentPaymentInput,
   Purchase,
@@ -44,16 +52,23 @@ function PurchasesControl() {
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string | null>(
     null,
   );
-  // Sem contas conhecidas, não há compras a carregar: evita o skeleton e
-  // mostra o estado vazio imediatamente.
-  const [isLoading, setIsLoading] = useState(
-    () => !isAccountsKnownEmpty(),
+  // Se a última consulta confirmou que não há compras, o estado vazio pode
+  // aparecer imediatamente, sem skeleton.
+  const [isLoadingPurchases, setIsLoadingPurchases] = useState(() =>
+    shouldWaitForPurchases(),
   );
-  const [loadError, setLoadError] = useState("");
+  const [purchasesError, setPurchasesError] = useState("");
 
   const [accounts, setAccounts] = useState<Account[]>(
     () => getCachedAccounts() ?? [],
   );
+  // Se a lista de contas já é conhecida, não há motivo para exibir o skeleton
+  // — especialmente quando ela está vazia.
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(() =>
+    shouldWaitForAccounts(),
+  );
+  const [accountsError, setAccountsError] = useState("");
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -69,6 +84,14 @@ function PurchasesControl() {
     [purchases, selectedPurchaseId],
   );
 
+  const hasAccounts = accounts.length > 0;
+  // Sem contas, não há compras a carregar: o estado vazio de conta aparece
+  // imediatamente. Sem compras conhecidas, o estado vazio de compras também
+  // dispensa o skeleton.
+  const isLoading =
+    isLoadingAccounts || (hasAccounts && isLoadingPurchases);
+  const loadError = accountsError || (hasAccounts ? purchasesError : "");
+
   useEffect(() => {
     let isMounted = true;
 
@@ -77,15 +100,18 @@ function PurchasesControl() {
         const data = await fetchPurchases();
 
         if (isMounted) {
+          // Registra se a lista está vazia para dispensar o skeleton nas
+          // próximas visitas, inclusive após recarregar a página.
+          setPurchasesEmptyState(data.length === 0);
           setPurchases(data);
           setSelectedPurchaseId(data[0]?.id ?? null);
-          setLoadError("");
+          setPurchasesError("");
         }
       } catch (error) {
         console.error("Erro ao carregar as compras:", error);
 
         if (isMounted) {
-          setLoadError(
+          setPurchasesError(
             error instanceof Error
               ? error.message
               : "Não foi possível carregar as compras.",
@@ -93,7 +119,7 @@ function PurchasesControl() {
         }
       } finally {
         if (isMounted) {
-          setIsLoading(false);
+          setIsLoadingPurchases(false);
         }
       }
     }
@@ -109,45 +135,24 @@ function PurchasesControl() {
     let isMounted = true;
 
     async function loadAccounts() {
-      const token = localStorage.getItem("access_token");
-
-      if (!token) {
-        window.location.replace("/login");
-        return;
-      }
-
       try {
-        const response = await fetch(`${API_URL}/accounts`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-
-        if (response.status === 401) {
-          localStorage.removeItem("access_token");
-          window.location.replace("/login");
-          return;
-        }
-
-        if (!response.ok) {
-          throw new Error("Não foi possível carregar as contas financeiras.");
-        }
-
-        const data: Account[] = await response.json();
-        const normalizedAccounts = data.map((account) => ({
-          ...account,
-          id: String(account.id),
-          balance: Number(account.balance),
-        }));
-
-        cacheAccounts(normalizedAccounts);
+        const data = await fetchAccounts();
 
         if (isMounted) {
-          setAccounts(normalizedAccounts);
+          setAccounts(data);
+          setAccountsError("");
         }
       } catch (error) {
         console.error("Erro ao carregar contas do Controle de Compras:", error);
 
         if (isMounted) {
-          setAccounts([]);
+          setAccountsError(
+            "Não foi possível carregar suas contas financeiras agora.",
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingAccounts(false);
         }
       }
     }
@@ -170,8 +175,12 @@ function PurchasesControl() {
   }, [feedback]);
 
   const handleOpenCreateModal = useCallback(() => {
+    if (!hasAccounts) {
+      return;
+    }
+
     setIsFormModalOpen(true);
-  }, []);
+  }, [hasAccounts]);
 
   const handleCloseCreateModal = useCallback(() => {
     setIsFormModalOpen(false);
@@ -179,15 +188,22 @@ function PurchasesControl() {
 
   const handleCreatePurchase = useCallback(
     async (input: PurchaseFormInput) => {
+      if (!hasAccounts) {
+        throw new Error(
+          "Cadastre uma conta financeira antes de registrar uma compra.",
+        );
+      }
+
       // Lança erro em caso de falha: o modal exibe a mensagem ao usuário.
       const purchase = await createPurchase(input);
 
       setPurchases((currentPurchases) => [purchase, ...currentPurchases]);
+      setPurchasesEmptyState(false);
       setSelectedPurchaseId(purchase.id);
       setIsFormModalOpen(false);
       setFeedback(`Compra "${purchase.name}" cadastrada com sucesso.`);
     },
-    [],
+    [hasAccounts],
   );
 
   const handleSwitchPurchase = useCallback(() => {
@@ -303,10 +319,68 @@ function PurchasesControl() {
       nextIndex >= 0 ? remainingPurchases[nextIndex] : null;
 
     setPurchases(remainingPurchases);
+    setPurchasesEmptyState(remainingPurchases.length === 0);
     setSelectedPurchaseId(nextPurchase?.id ?? null);
     setIsDeleteModalOpen(false);
     setFeedback(`Compra "${purchase.name}" excluída.`);
   }, [purchases, selectedPurchase]);
+
+  const handleCloseAccountModal = useCallback(() => {
+    setIsAccountModalOpen(false);
+  }, []);
+
+  const handleCreateAccount = useCallback(
+    async (input: NewAccountInput) => {
+      const token = localStorage.getItem("access_token");
+
+      if (!token) {
+        window.location.replace("/login");
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API_URL}/accounts`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(input),
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => null);
+
+          throw new Error(
+            errorData?.message || "Não foi possível cadastrar a conta.",
+          );
+        }
+
+        const data = await response.json();
+        const savedAccount: Account = {
+          id: String(data.id),
+          name: data.name ?? input.name,
+          type: data.type ?? input.type,
+          balance: Number(data.balance ?? input.balance),
+        };
+
+        const nextAccounts = [...accounts, savedAccount];
+        setAccounts(nextAccounts);
+        cacheAccounts(nextAccounts);
+        setIsAccountModalOpen(false);
+        setFeedback("Conta financeira cadastrada com sucesso.");
+      } catch (error) {
+        console.error("Erro ao cadastrar conta:", error);
+
+        window.alert(
+          error instanceof Error
+            ? error.message
+            : "Ocorreu um erro ao cadastrar a conta.",
+        );
+      }
+    },
+    [accounts],
+  );
 
   return (
     <div className="min-h-svh bg-slate-50">
@@ -330,14 +404,21 @@ function PurchasesControl() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleOpenCreateModal}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-4 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99] sm:self-start"
-          >
-            <Plus size={17} aria-hidden="true" />
-            Cadastrar compra
-          </button>
+          {isLoadingAccounts ? (
+            <Skeleton className="h-10 w-44 rounded-lg" />
+          ) : (
+            !loadError &&
+            hasAccounts && (
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-4 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99] sm:self-start"
+              >
+                <Plus size={17} aria-hidden="true" />
+                Cadastrar compra
+              </button>
+            )
+          )}
         </header>
 
         {feedback && (
@@ -371,6 +452,15 @@ function PurchasesControl() {
               />
               <span>{loadError}</span>
             </div>
+          ) : !hasAccounts ? (
+            <TransactionsEmptyState
+              icon={Wallet}
+              title="Você precisa criar uma conta financeira para poder cadastrar suas compras."
+              description="Comece pela sua conta. Depois, registre suas compras parceladas e acompanhe os valores pagos, parcelas restantes e vencimentos."
+              actionLabel="Cadastrar conta financeira"
+              actionIcon={Plus}
+              onAction={() => setIsAccountModalOpen(true)}
+            />
           ) : selectedPurchase ? (
             <div className="flex flex-col gap-5">
               <PurchaseSummaryCard
@@ -390,8 +480,15 @@ function PurchasesControl() {
         </div>
       </main>
 
+      <AccountModal
+        isOpen={isAccountModalOpen}
+        account={null}
+        onClose={handleCloseAccountModal}
+        onSubmit={handleCreateAccount}
+      />
+
       <PurchaseFormModal
-        isOpen={isFormModalOpen}
+        isOpen={isFormModalOpen && hasAccounts}
         onClose={handleCloseCreateModal}
         onSubmit={handleCreatePurchase}
       />
