@@ -9,7 +9,7 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
   { key: "overview", label: "visão geral", path: "/dashboard" },
   { key: "transactions", label: "movimentações", path: "/movimentacoes" },
   { key: "fixed-expenses", label: "gastos fixos", path: "/gastos-fixos" },
-  { key: "goals", label: "metas financeiras" },
+  { key: "goals", label: "metas financeiras", path: "/metas-financeiras" },
   { key: "purchases", label: "controle de compras", path: "/controle-de-compras" },
   {
     key: "insights",
