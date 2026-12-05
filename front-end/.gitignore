@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 imagens-ref-insights
+imagens-ref-metas
 
 # Editor directories and files
 .vscode/*

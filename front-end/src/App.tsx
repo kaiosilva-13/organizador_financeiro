@@ -11,6 +11,7 @@ import VerifyCode from "./pages/VerifyCode";
 import Dashboard from "./pages/Dashboard";
 import FinancialInsights from "./pages/FinancialInsights";
 import FixedExpenses from "./pages/FixedExpenses";
+import FinancialGoals from "./pages/FinancialGoals";
 import Transactions from "./pages/Transactions";
 import PurchasesControl from "./pages/PurchasesControl";
 import AdminLayout from "./pages/admin/AdminLayout";
@@ -93,6 +94,7 @@ function App() {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/movimentacoes" element={<Transactions />} />
         <Route path="/gastos-fixos" element={<FixedExpenses />} />
+        <Route path="/metas-financeiras" element={<FinancialGoals />} />
         <Route path="/controle-de-compras" element={<PurchasesControl />} />
         <Route path="/insights-financeiros" element={<FinancialInsights />} />
         <Route path="/cadastro" element={<Register />} />
