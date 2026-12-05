@@ -3,7 +3,6 @@ import type { FormEvent } from "react";
 
 import {
   AlertCircle,
-  CalendarDays,
   Check,
   ChevronDown,
   Loader2,
@@ -73,25 +72,17 @@ function DateField({
         <RequiredMark />
       </label>
 
-      <div className="relative">
-        <input
-          id={id}
-          name={id}
-          type="date"
-          value={value}
-          min={min}
-          onChange={(event) => onChange(event.target.value)}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${id}-error` : undefined}
-          className={`${fieldClasses(Boolean(error))} pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0`}
-        />
-
-        <CalendarDays
-          size={16}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-slate-400"
-        />
-      </div>
+      <input
+        id={id}
+        name={id}
+        type="date"
+        value={value}
+        min={min}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={fieldClasses(Boolean(error))}
+      />
 
       {error && (
         <p
