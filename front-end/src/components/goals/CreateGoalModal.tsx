@@ -1,4 +1,7 @@
-import type { GoalFormInput } from "../../types/goal";
+import type {
+  GoalFormInput,
+  GoalSpentPreviewInput,
+} from "../../types/goal";
 import type { TransactionCategory } from "../../types/transaction";
 import GoalFormModal from "./GoalFormModal";
 
@@ -7,6 +10,7 @@ type CreateGoalModalProps = {
   categories: TransactionCategory[];
   onClose: () => void;
   onSubmit: (input: GoalFormInput) => void | Promise<void>;
+  getSpentPreview: (input: GoalSpentPreviewInput) => Promise<number>;
 };
 
 /**
@@ -20,6 +24,7 @@ function CreateGoalModal({
   categories,
   onClose,
   onSubmit,
+  getSpentPreview,
 }: CreateGoalModalProps) {
   // TODO [BACKEND]: Conectar endpoint POST /api/goals para persistir a nova meta financeira vinculada ao usuário e à categoria selecionada.
   if (!isOpen) {
@@ -33,6 +38,7 @@ function CreateGoalModal({
       categories={categories}
       onClose={onClose}
       onSubmit={onSubmit}
+      getSpentPreview={getSpentPreview}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { Check, Pencil, Trash2, X } from "lucide-react";
+import { Check, Info, Pencil, Trash2, X } from "lucide-react";
 
 import { formatCurrency } from "../../lib/currency";
 import { formatGoalDate, isGoalOverLimit } from "../../lib/goals";
@@ -146,7 +146,17 @@ function GoalsTable({ goals, onEdit, onDelete }: GoalsTableProps) {
                 scope="col"
                 className="px-4 py-3 text-xs font-medium text-slate-500"
               >
-                Valor já gasto
+                <span className="inline-flex items-center gap-1.5">
+                  Valor já gasto
+                  <span
+                    role="img"
+                    aria-label="Soma das despesas da categoria no período da meta, incluindo lançamentos anteriores ao cadastro."
+                    title="Soma das despesas da categoria no período da meta, incluindo lançamentos anteriores ao cadastro."
+                    className="inline-flex cursor-help text-slate-400"
+                  >
+                    <Info size={13} aria-hidden="true" />
+                  </span>
+                </span>
               </th>
               <th
                 scope="col"
@@ -266,8 +276,16 @@ function GoalsTable({ goals, onEdit, onDelete }: GoalsTableProps) {
                 </div>
 
                 <div>
-                  <dt className="text-[11px] font-medium text-slate-400">
+                  <dt className="flex items-center gap-1 text-[11px] font-medium text-slate-400">
                     Valor já gasto
+                    <span
+                      role="img"
+                      aria-label="Soma das despesas da categoria no período da meta, incluindo lançamentos anteriores ao cadastro."
+                      title="Soma das despesas da categoria no período da meta, incluindo lançamentos anteriores ao cadastro."
+                      className="inline-flex cursor-help"
+                    >
+                      <Info size={11} aria-hidden="true" />
+                    </span>
                   </dt>
                   <dd
                     className={`text-sm font-bold ${

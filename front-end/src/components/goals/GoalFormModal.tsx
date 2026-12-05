@@ -5,12 +5,21 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  Info,
   Loader2,
   Target,
 } from "lucide-react";
 
 import { formatCurrency, parseCurrencyInput } from "../../lib/currency";
-import type { FinancialGoal, GoalFormInput } from "../../types/goal";
+import {
+  getCurrentMonthEndGoalDate,
+  getTodayGoalDate,
+} from "../../lib/goals";
+import type {
+  FinancialGoal,
+  GoalFormInput,
+  GoalSpentPreviewInput,
+} from "../../types/goal";
 import type { TransactionCategory } from "../../types/transaction";
 import ModalShell from "../modals/ModalShell";
 
@@ -21,6 +30,7 @@ type GoalFormModalProps = {
   goal?: FinancialGoal | null;
   onClose: () => void;
   onSubmit: (input: GoalFormInput) => void | Promise<void>;
+  getSpentPreview: (input: GoalSpentPreviewInput) => Promise<number>;
 };
 
 type FormErrors = {
@@ -30,6 +40,13 @@ type FormErrors = {
   startDate?: string;
   endDate?: string;
   form?: string;
+};
+
+type PreviewState = {
+  key: string;
+  spent: number | null;
+  error: string;
+  isLoading: boolean;
 };
 
 function fieldClasses(hasError: boolean) {
@@ -103,6 +120,7 @@ function GoalFormModalContent({
   goal,
   onClose,
   onSubmit,
+  getSpentPreview,
 }: GoalFormModalProps) {
   const isEditing = mode === "edit";
 
@@ -114,14 +132,20 @@ function GoalFormModalContent({
   const endDateId = `${formId}-end-date`;
 
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const today = getTodayGoalDate();
 
   const [title, setTitle] = useState(goal?.title ?? "");
   const [maxAmount, setMaxAmount] = useState(goal?.maxAmount ?? 0);
   const [categoryId, setCategoryId] = useState(goal?.category.id ?? "");
-  const [startDate, setStartDate] = useState(goal?.startDate ?? "");
-  const [endDate, setEndDate] = useState(goal?.endDate ?? "");
+  const [startDate, setStartDate] = useState(
+    () => goal?.startDate ?? today,
+  );
+  const [endDate, setEndDate] = useState(
+    () => goal?.endDate ?? getCurrentMonthEndGoalDate(),
+  );
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [previewState, setPreviewState] = useState<PreviewState | null>(null);
 
   useEffect(() => {
     const focusTimer = window.setTimeout(() => {
@@ -130,6 +154,79 @@ function GoalFormModalContent({
 
     return () => window.clearTimeout(focusTimer);
   }, []);
+
+  useEffect(() => {
+    const category = categories.find((item) => item.id === categoryId);
+    const hasValidPeriod = Boolean(
+      category && startDate && endDate && endDate >= startDate,
+    );
+
+    if (!hasValidPeriod || !category) {
+      return;
+    }
+
+    const previewKey = `${categoryId}|${startDate}|${endDate}`;
+    let isMounted = true;
+
+    const timer = window.setTimeout(() => {
+      if (!isMounted) {
+        return;
+      }
+
+      setPreviewState({
+        key: previewKey,
+        spent: null,
+        error: "",
+        isLoading: true,
+      });
+
+      getSpentPreview({ categoryId, startDate, endDate })
+        .then((spent) => {
+          if (isMounted) {
+            setPreviewState({
+              key: previewKey,
+              spent,
+              error: "",
+              isLoading: false,
+            });
+          }
+        })
+        .catch((error) => {
+          console.error(
+            "Erro ao calcular a prévia do valor gasto da meta:",
+            error,
+          );
+
+          if (isMounted) {
+            setPreviewState({
+              key: previewKey,
+              spent: null,
+              error: "Não foi possível calcular o valor já gasto do período.",
+              isLoading: false,
+            });
+          }
+        });
+    }, 350);
+
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timer);
+    };
+  }, [categories, categoryId, startDate, endDate, getSpentPreview]);
+
+  const selectedCategory = categories.find(
+    (category) => category.id === categoryId,
+  );
+  const hasValidPeriod = Boolean(
+    selectedCategory && startDate && endDate && endDate >= startDate,
+  );
+  const previewKey = `${categoryId}|${startDate}|${endDate}`;
+  const currentPreview =
+    previewState?.key === previewKey ? previewState : null;
+  const isLoadingPreview =
+    hasValidPeriod && (!currentPreview || currentPreview.isLoading);
+  const previewError = currentPreview?.error ?? "";
+  const previewSpent = currentPreview?.spent ?? null;
 
   function clearError(field: keyof FormErrors) {
     setErrors((currentErrors) => {
@@ -161,8 +258,15 @@ function GoalFormModalContent({
       nextErrors.categoryId = "Selecione uma categoria para a meta.";
     }
 
+    const currentDate = getTodayGoalDate();
+    const isOriginalStartDate = isEditing && startDate === goal?.startDate;
+    const isOriginalEndDate = isEditing && endDate === goal?.endDate;
+
     if (!startDate) {
       nextErrors.startDate = "Informe a data de início.";
+    } else if (startDate < currentDate && !isOriginalStartDate) {
+      nextErrors.startDate =
+        "A data de início não pode ser anterior a hoje.";
     }
 
     if (!endDate) {
@@ -170,6 +274,8 @@ function GoalFormModalContent({
     } else if (startDate && endDate < startDate) {
       nextErrors.endDate =
         "A data final deve ser igual ou posterior à data de início.";
+    } else if (endDate < currentDate && !isOriginalEndDate) {
+      nextErrors.endDate = "A data final não pode ser anterior a hoje.";
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -360,6 +466,7 @@ function GoalFormModalContent({
             id={startDateId}
             label="Data de início"
             value={startDate}
+            min={today}
             error={errors.startDate}
             onChange={(value) => {
               setStartDate(value);
@@ -372,13 +479,85 @@ function GoalFormModalContent({
             id={endDateId}
             label="Data final"
             value={endDate}
-            min={startDate || undefined}
+            min={startDate && startDate > today ? startDate : today}
             error={errors.endDate}
             onChange={(value) => {
               setEndDate(value);
               clearError("endDate");
             }}
           />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          {selectedCategory &&
+            hasValidPeriod &&
+            (isLoadingPreview || previewError || previewSpent !== null) && (
+              <div
+                className={`rounded-xl border px-3.5 py-3 text-xs leading-relaxed ${
+                  isLoadingPreview
+                    ? "border-slate-200 bg-slate-50 text-slate-500"
+                    : previewError
+                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      : previewSpent !== null && previewSpent > 0
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-indigo-100 bg-indigo-50/60 text-indigo-800"
+                }`}
+              >
+                {isLoadingPreview ? (
+                  <p className="flex items-center gap-2">
+                    <Loader2
+                      size={15}
+                      aria-hidden="true"
+                      className="animate-spin"
+                    />
+                    Calculando despesas do período...
+                  </p>
+                ) : previewError ? (
+                  <p className="flex items-start gap-2">
+                    <AlertCircle
+                      size={15}
+                      aria-hidden="true"
+                      className="mt-0.5 shrink-0"
+                    />
+                    <span>{previewError}</span>
+                  </p>
+                ) : previewSpent !== null && previewSpent > 0 ? (
+                  <p className="flex items-start gap-2">
+                    <AlertCircle
+                      size={15}
+                      aria-hidden="true"
+                      className="mt-0.5 shrink-0"
+                    />
+                    <span>
+                      Já existem{" "}
+                      <strong>{formatCurrency(previewSpent)}</strong> em despesas
+                      de <strong>{selectedCategory.name}</strong> nesse período.
+                      Esse valor será contabilizado no valor já gasto da meta.
+                    </span>
+                  </p>
+                ) : (
+                  <p className="flex items-start gap-2">
+                    <Info
+                      size={15}
+                      aria-hidden="true"
+                      className="mt-0.5 shrink-0"
+                    />
+                    <span>
+                      Nenhuma despesa de{" "}
+                      <strong>{selectedCategory.name}</strong> registrada nesse
+                      período.
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            O valor já gasto considera as despesas da categoria no período
+            informado.
+            {!isEditing &&
+              " A data de início deve ser hoje ou uma data futura."}
+          </p>
         </div>
 
         {errors.form && (

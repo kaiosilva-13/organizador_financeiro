@@ -1,4 +1,8 @@
-import type { FinancialGoal, GoalFormInput } from "../../types/goal";
+import type {
+  FinancialGoal,
+  GoalFormInput,
+  GoalSpentPreviewInput,
+} from "../../types/goal";
 import type { TransactionCategory } from "../../types/transaction";
 import GoalFormModal from "./GoalFormModal";
 
@@ -8,6 +12,7 @@ type EditGoalModalProps = {
   categories: TransactionCategory[];
   onClose: () => void;
   onSubmit: (input: GoalFormInput) => void | Promise<void>;
+  getSpentPreview: (input: GoalSpentPreviewInput) => Promise<number>;
 };
 
 /**
@@ -22,6 +27,7 @@ function EditGoalModal({
   categories,
   onClose,
   onSubmit,
+  getSpentPreview,
 }: EditGoalModalProps) {
   // TODO [BACKEND]: Conectar endpoint PUT /api/goals/:id (ou PATCH) para atualizar título, valor máximo, categoria e datas de vigência da meta no banco de dados.
   if (!isOpen || !goal) {
@@ -37,6 +43,7 @@ function EditGoalModal({
       categories={categories}
       onClose={onClose}
       onSubmit={onSubmit}
+      getSpentPreview={getSpentPreview}
     />
   );
 }

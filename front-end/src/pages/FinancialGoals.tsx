@@ -23,7 +23,11 @@ import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import { fetchAccounts, fetchCategories } from "../lib/transactionsApi";
 import { API_URL } from "../services/api";
 import type { Account, NewAccountInput } from "../types/account";
-import type { FinancialGoal, GoalFormInput } from "../types/goal";
+import type {
+  FinancialGoal,
+  GoalFormInput,
+  GoalSpentPreviewInput,
+} from "../types/goal";
 import type { TransactionCategory } from "../types/transaction";
 
 /**
@@ -204,6 +208,34 @@ function FinancialGoals() {
       }
     },
     [accounts],
+  );
+
+  /**
+   * Calcula a prévia exibida no formulário antes de salvar a meta.
+   *
+   * A leitura é feita sem alterar a lista de metas. Quando o backend passar a
+   * expor `valorJaGasto`, a prévia pode consumir o mesmo agregado do servidor.
+   */
+  const getGoalSpentPreview = useCallback(
+    async (input: GoalSpentPreviewInput) => {
+      const category = categories.find(
+        (currentCategory) => currentCategory.id === input.categoryId,
+      );
+
+      if (!category || !input.startDate || !input.endDate) {
+        return 0;
+      }
+
+      return fetchGoalSpentAmount(
+        {
+          category,
+          startDate: input.startDate,
+          endDate: input.endDate,
+        },
+        accounts,
+      );
+    },
+    [accounts, categories],
   );
 
   const handleOpenCreateModal = useCallback(() => {
@@ -489,6 +521,7 @@ function FinancialGoals() {
         categories={categories}
         onClose={handleCloseCreateModal}
         onSubmit={handleCreateGoal}
+        getSpentPreview={getGoalSpentPreview}
       />
 
       <EditGoalModal
@@ -497,6 +530,7 @@ function FinancialGoals() {
         categories={categories}
         onClose={handleCloseEditModal}
         onSubmit={handleUpdateGoal}
+        getSpentPreview={getGoalSpentPreview}
       />
 
       <DeleteGoalModal

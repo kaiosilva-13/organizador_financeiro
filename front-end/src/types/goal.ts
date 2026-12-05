@@ -32,3 +32,9 @@ export type GoalFormInput = {
   startDate: string;
   endDate: string;
 };
+
+/** Dados mínimos para calcular a prévia do valor já gasto de uma meta. */
+export type GoalSpentPreviewInput = Pick<
+  GoalFormInput,
+  "categoryId" | "startDate" | "endDate"
+>;
