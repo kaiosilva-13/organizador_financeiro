@@ -21,6 +21,7 @@ function CreateGoalModal({
   onClose,
   onSubmit,
 }: CreateGoalModalProps) {
+  // TODO [BACKEND]: Conectar endpoint POST /api/goals para persistir a nova meta financeira vinculada ao usuário e à categoria selecionada.
   if (!isOpen) {
     return null;
   }

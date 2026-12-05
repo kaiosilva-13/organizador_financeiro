@@ -23,6 +23,7 @@ function EditGoalModal({
   onClose,
   onSubmit,
 }: EditGoalModalProps) {
+  // TODO [BACKEND]: Conectar endpoint PUT /api/goals/:id (ou PATCH) para atualizar título, valor máximo, categoria e datas de vigência da meta no banco de dados.
   if (!isOpen || !goal) {
     return null;
   }

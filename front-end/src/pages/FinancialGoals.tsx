@@ -35,7 +35,8 @@ import type { TransactionCategory } from "../types/transaction";
  * 3. permite cadastrar, editar e excluir metas mantidas no estado local;
  * 4. calcula o valor já gasto a partir das despesas da categoria no período.
  *
- * A persistência definitiva será feita pelos endpoints `/api/goals`.
+ * A persistência definitiva será feita pelos endpoints `/api/goals`, cujos
+ * pontos de integração estão marcados com `TODO [BACKEND]` ao longo do arquivo.
  */
 function FinancialGoals() {
   const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
@@ -66,6 +67,7 @@ function FinancialGoals() {
 
     async function loadAccounts() {
       try {
+        // TODO [BACKEND]: Consultar GET /api/accounts para validar se o usuário possui ao menos uma conta financeira ativa antes de liberar o cadastro de metas.
         const data = await fetchAccounts();
 
         if (isMounted) {
@@ -99,6 +101,8 @@ function FinancialGoals() {
 
     async function loadGoals() {
       try {
+        // TODO [BACKEND]: Substituir estado local por chamada GET /api/goals para listar as metas financeiras do usuário, trazendo o campo 'valorJaGasto' calculado dinamicamente pelo back-end a partir da soma das despesas da respectiva categoria entre 'dataInicio' e 'dataFim'.
+        //
         // Enquanto o endpoint não existe, as metas são mantidas apenas no
         // estado local e começam vazias a cada nova visita à página.
         await Promise.resolve();
@@ -239,6 +243,9 @@ function FinancialGoals() {
         category,
         startDate: input.startDate,
         endDate: input.endDate,
+        // TODO [BACKEND]: O valor já gasto deve ser calculado e devolvido pelo
+        // servidor (soma das despesas da categoria entre `startDate` e
+        // `endDate`). O valor zero é apenas o fallback local até a integração.
         spentAmount: 0,
       };
 
@@ -292,6 +299,8 @@ function FinancialGoals() {
 
     const goalToDelete = deletingGoal;
 
+    // TODO [BACKEND]: A exclusão definitiva será feita por DELETE /api/goals/:id.
+    // Até lá, removemos a meta do estado local e atualizamos a tabela.
     setGoals((currentGoals) =>
       currentGoals.filter((goal) => goal.id !== goalToDelete.id),
     );

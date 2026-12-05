@@ -6,6 +6,10 @@ import type { TransactionCategory } from "./transaction";
  * `spentAmount` representa o campo `valorJaGasto` que será devolvido pela API.
  * As datas trafegam como `YYYY-MM-DD` para não sofrerem deslocamento de fuso
  * horário entre o navegador e o banco de dados.
+ *
+ * TODO [BACKEND]: Expor GET /api/goals retornando as metas do usuário já com
+ * `valorJaGasto` calculado pela soma das despesas da categoria entre
+ * `dataInicio` e `dataFim`.
  */
 export type FinancialGoal = {
   id: string;

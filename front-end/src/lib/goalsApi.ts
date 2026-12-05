@@ -12,6 +12,10 @@ const PAGE_SIZE = 100;
  * contas do usuário e soma apenas os lançamentos dentro do período da meta.
  * Ela existe para manter o status "dentro/fora do limite" funcional enquanto o
  * endpoint de metas não está disponível.
+ *
+ * TODO [BACKEND]: Mover este cálculo para GET /api/goals. O servidor deve
+ * devolver `valorJaGasto` pronto, somando as despesas da categoria entre
+ * `dataInicio` e `dataFim`, preferencialmente em uma única consulta agregada.
  */
 export async function fetchGoalSpentAmount(
   goal: Pick<FinancialGoal, "category" | "startDate" | "endDate">,
