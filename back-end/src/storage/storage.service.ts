@@ -1,53 +1,90 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { ValidatedReceipt } from '../transactions/receipt';
+import { UploadedReceiptFile, ValidatedReceipt } from '../transactions/receipt';
+
+type ReceiptInput = ValidatedReceipt | UploadedReceiptFile;
 
 @Injectable()
 export class StorageService {
   private readonly supabase: SupabaseClient;
   private readonly bucket = 'comprovantes';
 
-  constructor(private readonly configService: ConfigService) {
-    const url = this.configService.getOrThrow<string>('SUPABASE_URL');
-    const key = this.configService.getOrThrow<string>('SUPABASE_SERVICE_ROLE_KEY');
-    this.supabase = createClient(url, key);
+  constructor() {
+    this.supabase = createClient(
+      process.env.SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    );
   }
 
-  /** Envia o comprovante já validado para o bucket e retorna a URL pública. */
   async uploadComprovante(
-    receipt: ValidatedReceipt,
+    receipt: ReceiptInput,
     userId: number,
   ): Promise<string> {
-    const filePath = `${userId}/${Date.now()}.${receipt.extension}`;
+    const anyReceipt = receipt as Record<string, any>;
+    const rawName: string =
+      anyReceipt.originalname ?? anyReceipt.filename ?? anyReceipt.name ?? '';
+    const mimeType: string =
+      anyReceipt.mimetype ?? anyReceipt.contentType ?? 'application/octet-stream';
+
+    const extFromMime = mimeType.split('/')[1]?.split(';')[0];
+    const extFromName = rawName.includes('.')
+      ? rawName.split('.').pop()?.toLowerCase()
+      : undefined;
+    const ext = (extFromName || extFromMime || 'bin').replace(/[^a-z0-9]/gi, '');
+
+    const filePath = `${userId}/${Date.now()}.${ext}`;
 
     const { error } = await this.supabase.storage
       .from(this.bucket)
       .upload(filePath, receipt.buffer, {
-        contentType: receipt.mimeType,
+        contentType: mimeType,
         upsert: false,
       });
 
     if (error) {
       throw new InternalServerErrorException(
-        'Falha ao enviar comprovante para o storage.',
+        'Não foi possível enviar o comprovante para o storage.',
       );
     }
 
-    const { data } = this.supabase.storage.from(this.bucket).getPublicUrl(filePath);
-    return data.publicUrl;
+    return filePath;
   }
 
-  /** Remove o arquivo do bucket a partir da URL pública salva na movimentação. */
-  async removeComprovanteByUrl(publicUrl: string): Promise<void> {
-    const marker = `/object/public/${this.bucket}/`;
-    const index = publicUrl.indexOf(marker);
+  async createSignedUrl(
+    pathOrUrl: string,
+    expiresInSeconds = 120,
+  ): Promise<string> {
+    const filePath = this.extractPath(pathOrUrl);
 
-    if (index === -1) {
-      return;
+    const { data, error } = await this.supabase.storage
+      .from(this.bucket)
+      .createSignedUrl(filePath, expiresInSeconds);
+
+    if (error || !data?.signedUrl) {
+      throw new InternalServerErrorException(
+        'Não foi possível gerar a URL assinada do comprovante.',
+      );
     }
 
-    const filePath = decodeURIComponent(publicUrl.slice(index + marker.length));
+    return data.signedUrl;
+  }
+
+  async removeComprovanteByUrl(pathOrUrl: string): Promise<void> {
+    const filePath = this.extractPath(pathOrUrl);
     await this.supabase.storage.from(this.bucket).remove([filePath]);
+  }
+
+  private extractPath(value: string): string {
+    const publicMarker = `/object/public/${this.bucket}/`;
+    const signedMarker = `/object/sign/${this.bucket}/`;
+
+    for (const marker of [publicMarker, signedMarker]) {
+      const index = value.indexOf(marker);
+      if (index !== -1) {
+        return value.slice(index + marker.length).split('?')[0];
+      }
+    }
+
+    return value.replace(/^\/+/, '');
   }
 }

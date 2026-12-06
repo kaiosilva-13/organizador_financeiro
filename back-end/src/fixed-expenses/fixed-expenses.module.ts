@@ -1,21 +1,12 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ContaFinanceira } from '../accounts/account.entity';
-import { Categoria } from '../categories/category.entity';
-import { Movimentacao } from '../transactions/transaction.entity';
-import { GastoFixo } from './fixed-expense.entity';
+import { StorageModule } from '../storage/storage.module';
 import { FixedExpensesController } from './fixed-expenses.controller';
 import { FixedExpensesService } from './fixed-expenses.service';
+import { GastoFixo } from './fixed-expense.entity';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([
-      GastoFixo,
-      Movimentacao,
-      ContaFinanceira,
-      Categoria,
-    ]),
-  ],
+  imports: [TypeOrmModule.forFeature([GastoFixo]), StorageModule],
   controllers: [FixedExpensesController],
   providers: [FixedExpensesService],
 })

@@ -1,4 +1,4 @@
-import {BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { ContaFinanceira } from '../accounts/account.entity';
@@ -19,7 +19,6 @@ function toCents(value: number | string): number {
   return Math.round(Number(value) * 100);
 }
 
-/** Efeito da movimentação no saldo da conta, em centavos. */
 function signedCents(tipo: string, value: number | string): number {
   const cents = toCents(value);
 
@@ -43,7 +42,6 @@ function assertValidDate(date: string | undefined) {
   }
 }
 
-/** Mesma normalização do front-end: sem acentos, sem caixa e sem espaços nas pontas. */
 function normalizeSearch(value: string): string {
   return value
     .normalize('NFD')
@@ -67,7 +65,7 @@ export class TransactionsService {
     private readonly categoriesRepository: Repository<Categoria>,
     private readonly storageService: StorageService,
     private readonly dataSource: DataSource,
-  ) {}
+  ) { }
 
   async findAll(userId: number, query: ListTransactionsQueryDto) {
     const { accountId, page, limit } = query;
@@ -91,13 +89,9 @@ export class TransactionsService {
       query.maxAmount !== undefined ||
       query.categoryId !== undefined;
 
-    // Total da conta sem filtros: permite ao front diferenciar "conta sem
-    // movimentações" de "nenhum resultado para os filtros".
     const accountTotal = hasFilters ? await qb.clone().getCount() : null;
 
     if (normalizedSearch) {
-      // Busca por título sem acentos e sem diferenciar maiúsculas. Registros
-      // antigos (sem título) são pesquisados pela descrição.
       qb.andWhere(
         `LOWER(TRANSLATE(COALESCE(NULLIF(m.titulo, ''), m.descricao), '${ACCENTED}', '${UNACCENTED}')) LIKE :search ESCAPE '\\'`,
         { search: `%${escapeLike(normalizedSearch)}%` },
@@ -137,8 +131,10 @@ export class TransactionsService {
       .take(limit)
       .getManyAndCount();
 
+    const items = await Promise.all(rows.map((row) => this.toResponse(row)));
+
     return {
-      items: rows.map((row) => this.toResponse(row)),
+      items,
       total,
       page,
       limit,
@@ -319,7 +315,6 @@ export class TransactionsService {
         -signedCents(existing.tipo, existing.valor),
       );
 
-      // Remove o registro da movimentação; o comprovante no bucket é limpo em seguida.
       await manager.remove(existing);
     });
 
@@ -355,10 +350,6 @@ export class TransactionsService {
     }
   }
 
-  /**
-   * O saldo é calculado no servidor: cada alteração atualiza `saldo_atual` de
-   * forma atômica, na mesma transação da movimentação.
-   */
   private async applyBalanceDelta(
     manager: EntityManager,
     userId: number,
@@ -378,30 +369,31 @@ export class TransactionsService {
     }
   }
 
-  private toResponse(transaction: Movimentacao) {
+  private async toResponse(transaction: Movimentacao) {
     const title = transaction.titulo?.trim();
 
     return {
       id: String(transaction.id),
       accountId: String(transaction.idContaFinanceira),
       title: title || transaction.descricao,
-      // Registros anteriores à coluna `titulo` usavam a descrição como título.
       description: title ? transaction.descricao : '',
       amount: Number(transaction.valor),
       type: transaction.tipo === TYPE_TO_DB.income ? 'income' : 'expense',
       categoryId: String(transaction.idCategoria),
-      // `YYYY-MM-DD`, para não deslocar a data por fuso horário nos filtros.
       date: transaction.dataTransacao,
-      receipt: this.buildReceipt(transaction),
+      receipt: await this.buildReceipt(transaction),
     };
   }
 
-  /** Retorna a URL pública do comprovante no storage quando existir. */
-  private buildReceipt(transaction: Movimentacao) {
-    if (!transaction.comprovanteUrl) {
+  private async buildReceipt(transaction: Movimentacao) {
+    const receiptPath = transaction.comprovanteUrl;
+
+    if (!receiptPath) {
       return null;
     }
 
-    return { url: transaction.comprovanteUrl };
+    const signedUrl = await this.storageService.createSignedUrl(receiptPath, 120);
+
+    return { url: signedUrl };
   }
 }

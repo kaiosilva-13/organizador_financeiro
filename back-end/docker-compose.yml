@@ -19,7 +19,7 @@ services:
   # 2. Back-end em NestJS
   api:
     build:
-      context: ./back-end
+      context: .
       dockerfile: Dockerfile
     container_name: organizador_api
     ports:
@@ -31,6 +31,8 @@ services:
       - DATABASE_USER=postgres
       - DATABASE_PASSWORD=rootpassword
       - DATABASE_NAME=organizador_financeiro
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
       - JWT_SECRET=tua_chave_jwt_secreta_aqui
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-id_falso_para_teste}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-segredo_falso_para_teste}
