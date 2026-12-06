@@ -1,6 +1,4 @@
-
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   UnauthorizedException,
@@ -9,7 +7,6 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 
 import { UsersService } from '../users/users.service';
-import { MailService } from '../mail/mail.service';
 
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -26,7 +23,6 @@ export class AuthService {
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
-    private readonly mailService: MailService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -57,7 +53,6 @@ export class AuthService {
   async login(dto: LoginDto) {
     const email = dto.email.trim().toLowerCase();
 
-    // Autenticação administrativa por e-mail e senha.
     if (isAdminEmail(email)) {
       const adminHash = process.env.ADMIN_PASSWORD_HASH;
 
@@ -99,7 +94,6 @@ export class AuthService {
       );
     }
 
-    // O administrador precisa ter o e-mail verificado pelo Google.
     if (isAdminEmail(email)) {
       if (!googleUser.emailVerified) {
         throw new UnauthorizedException(
@@ -121,116 +115,6 @@ export class AuthService {
     }
 
     return this.generateToken(usuario);
-  }
-
-  async forgotPassword(email: string) {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    // Não permite recuperação da conta administrativa por este fluxo.
-    if (isAdminEmail(normalizedEmail)) {
-      return {
-        message:
-          'Se o e-mail existir, enviaremos um código de recuperação.',
-      };
-    }
-
-    const usuario = await this.usersService.findByEmail(normalizedEmail);
-
-    if (!usuario) {
-      return {
-        message:
-          'Se o e-mail existir, enviaremos um código de recuperação.',
-      };
-    }
-
-    const code = Math.floor(10000 + Math.random() * 90000).toString();
-
-    const expires = new Date();
-    expires.setMinutes(expires.getMinutes() + 15);
-
-    await this.usersService.updateResetToken(
-      usuario.id,
-      code,
-      expires,
-    );
-
-    await this.mailService.sendPasswordResetCode(
-      usuario.email,
-      code,
-    );
-
-    return {
-      message: 'Código enviado com sucesso.',
-    };
-  }
-
-  async verifyCode(email: string, code: string) {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const usuario = await this.usersService.findForPasswordReset(
-      normalizedEmail,
-    );
-
-    this.validarResetToken(usuario, code);
-
-    return {
-      message: 'Código válido com sucesso.',
-    };
-  }
-
-  async resetPassword(
-    email: string,
-    code: string,
-    novaSenha: string,
-  ) {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const usuario = await this.usersService.findForPasswordReset(
-      normalizedEmail,
-    );
-
-    this.validarResetToken(usuario, code);
-
-    if (!usuario) {
-      throw new BadRequestException('Utilizador não encontrado.');
-    }
-
-    if (usuario.senhaHash) {
-      const mesmaSenha = await bcrypt.compare(
-        novaSenha,
-        usuario.senhaHash,
-      );
-
-      if (mesmaSenha) {
-        throw new BadRequestException(
-          'A nova senha não pode ser igual à senha anterior.',
-        );
-      }
-    }
-
-    const senhaHash = await bcrypt.hash(novaSenha, 10);
-
-    await this.usersService.updatePasswordAndClearToken(
-      usuario.id,
-      senhaHash,
-    );
-
-    return {
-      message: 'Senha redefinida com sucesso!',
-    };
-  }
-
-  private validarResetToken(usuario: any, code: string) {
-    if (!usuario || !usuario.resetToken || usuario.resetToken !== code) {
-      throw new BadRequestException('Código inválido.');
-    }
-
-    if (
-      !usuario.resetTokenExpires ||
-      new Date() > new Date(usuario.resetTokenExpires)
-    ) {
-      throw new BadRequestException('Este código expirou.');
-    }
   }
 
   generateToken(usuario: {
