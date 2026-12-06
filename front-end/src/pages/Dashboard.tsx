@@ -18,8 +18,16 @@ import DashboardCard from "../components/dashboard/DashboardCard";
 import EmptyStateCard from "../components/dashboard/EmptyStateCard";
 import SummaryCard from "../components/dashboard/SummaryCard";
 import AccountModal from "../components/modals/AccountModal";
+import DashboardSkeleton, {
+  DashboardGreetingSkeleton,
+} from "../components/ui/DashboardSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
+import {
+  cacheAccounts,
+  getCachedAccounts,
+  shouldWaitForAccounts,
+} from "../lib/accountsCache";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import type { Account, NewAccountInput } from "../types/account";
 
@@ -55,9 +63,12 @@ export type Goal = {
 };
 
 function Dashboard() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
   const [activeNav, setActiveNav] = useState("overview");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(() =>
+    shouldWaitForAccounts(),
+  );
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories] = useState<CategorySummary[]>([]);
@@ -72,7 +83,9 @@ function Dashboard() {
    * `activeAccountIndex` apontando para a conta exibida. `editingAccount`
    * guarda a conta aberta na modal de edição.
    */
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => getCachedAccounts() ?? [],
+  );
   const [activeAccountIndex, setActiveAccountIndex] = useState(0);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
@@ -81,14 +94,14 @@ function Dashboard() {
     let isMounted = true;
 
     async function loadAccounts() {
-      const token = localStorage.getItem("access_token");
-
-      if (!token) {
-        window.location.replace("/login");
-        return;
-      }
-
       try {
+        const token = localStorage.getItem("access_token");
+
+        if (!token) {
+          window.location.replace("/login");
+          return;
+        }
+
         const response = await fetch(`${API_URL}/accounts`, {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -106,12 +119,18 @@ function Dashboard() {
           balance: Number(account.balance),
         }));
 
+        cacheAccounts(normalizedAccounts);
+
         if (isMounted) {
           setAccounts(normalizedAccounts);
           setActiveAccountIndex(0);
         }
       } catch (error) {
         console.error("Erro ao carregar contas:", error);
+      } finally {
+        if (isMounted) {
+          setIsLoadingAccounts(false);
+        }
       }
     }
 
@@ -126,7 +145,7 @@ function Dashboard() {
     let isMounted = true;
 
     async function loadDashboard() {
-      setIsLoading(true);
+      setIsLoadingDashboard(true);
 
       try {
         const token = localStorage.getItem("access_token");
@@ -152,7 +171,7 @@ function Dashboard() {
         setTransactions([]);
       } finally {
         if (isMounted) {
-          setIsLoading(false);
+          setIsLoadingDashboard(false);
         }
       }
     }
@@ -180,6 +199,14 @@ function Dashboard() {
       monthResult: transactions.length > 0 ? totalIncome - totalExpenses : null,
     };
   }, [transactions]);
+
+  const hasAccounts = accounts.length > 0;
+
+  // Sem contas, não há dados financeiros para carregar na visão geral. Nesse
+  // caso, o layout real (com estados vazios) aparece imediatamente, sem
+  // esperar pela resposta de GET /dashboard/overview.
+  const isContentLoading =
+    isLoadingAccounts || (hasAccounts && isLoadingDashboard);
 
   const hasPurchases = purchases.length > 0;
   const hasCategories = categories.length > 0;
@@ -268,6 +295,7 @@ function Dashboard() {
         }));
 
         setAccounts(refreshedAccounts);
+        cacheAccounts(refreshedAccounts);
 
         const updatedIndex = refreshedAccounts.findIndex(
           (account) => account.id === savedId
@@ -335,6 +363,7 @@ function Dashboard() {
       );
 
       setAccounts(remainingAccounts);
+      cacheAccounts(remainingAccounts);
 
       // O servidor remove as movimentações (e seus comprovantes) da conta
       // excluída.
@@ -370,20 +399,25 @@ function Dashboard() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey={activeNav}
         userName={userName}
+        isLoadingUser={isLoadingProfile}
         onNavigate={setActiveNav}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">
-              Olá, {userName}
-            </h1>
+          {isLoadingProfile ? (
+            <DashboardGreetingSkeleton />
+          ) : (
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+                Olá, {userName}
+              </h1>
 
-            <p className="mt-2 text-sm text-slate-500">
-              Acompanhe suas finanças e planeje seus próximos passos.
-            </p>
-          </div>
+              <p className="mt-2 text-sm text-slate-500">
+                Acompanhe suas finanças e planeje seus próximos passos.
+              </p>
+            </div>
+          )}
 
           <button
             type="button"
@@ -395,195 +429,195 @@ function Dashboard() {
           </button>
         </header>
 
-        <section className="mt-8">
-          <AccountCard
-            account={activeAccount}
-            position={accounts.length > 0 ? activeAccountIndex + 1 : 0}
-            totalAccounts={accounts.length}
-            onSwitch={handleSwitchAccount}
-            onCreate={handleOpenCreateAccountModal}
-            onEdit={handleOpenEditAccountModal}
-            onDelete={handleDeleteAccount}
-          />
-        </section>
-
-        <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <SummaryCard
-            label="Saldo disponível"
-            icon={Wallet}
-            tone="brand"
-            value={availableBalance}
-            hint="Suas informações aparecerão aqui após o primeiro lançamento."
-          />
-
-          <SummaryCard
-            label="Receitas"
-            icon={TrendingDown}
-            tone="positive"
-            value={income}
-            hint="Registre suas entradas para acompanhar o total recebido."
-          />
-
-          <SummaryCard
-            label="Despesas"
-            icon={TrendingUp}
-            tone="negative"
-            value={expenses}
-            hint="Registre suas saídas para acompanhar o total gasto."
-          />
-
-          <SummaryCard
-            label="Resultado do mês"
-            icon={Scale}
-            tone="neutral"
-            value={monthResult}
-            hint="A diferença entre receitas e despesas do mês aparecerá aqui."
-          />
-        </section>
-
-        <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-          <DashboardCard title="Controle de compras">
-            {hasPurchases ? (
-              <ul className="mt-4 flex flex-col gap-3">
-                {purchases.map((purchase) => (
-                  <li
-                    key={purchase.id}
-                    className="flex items-center justify-between gap-3 text-sm"
-                  >
-                    <span className="font-medium text-slate-700">
-                      {purchase.name}
-                    </span>
-
-                    <span className="text-slate-500">
-                      {purchase.paidInstallments}/{purchase.installments} parcelas
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyStateCard
-                icon={CalendarDays}
-                title="Cadastre e acompanhe suas compras"
-                description="Registre compras parceladas e bens como carro ou casa para ver quanto já foi pago e quanto ainda falta."
+        {isContentLoading ? (
+          <DashboardSkeleton />
+        ) : (
+          <>
+            <section className="mt-8">
+              <AccountCard
+                account={activeAccount}
+                position={accounts.length > 0 ? activeAccountIndex + 1 : 0}
+                totalAccounts={accounts.length}
+                onSwitch={handleSwitchAccount}
+                onCreate={handleOpenCreateAccountModal}
+                onEdit={handleOpenEditAccountModal}
+                onDelete={handleDeleteAccount}
               />
-            )}
-          </DashboardCard>
+            </section>
 
-          <DashboardCard title="Gastos por categoria">
-            {hasCategories ? (
-              <ul className="mt-4 flex flex-col gap-3">
-                {categories.map((category) => (
-                  <li
-                    key={category.name}
-                    className="flex items-center justify-between gap-3 text-sm"
-                  >
-                    <span className="font-medium text-slate-700">
-                      {category.name}
-                    </span>
-
-                    <span className="text-slate-500">
-                      {new Intl.NumberFormat("pt-BR", {
-                        style: "currency",
-                        currency: "BRL",
-                      }).format(category.amount)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyStateCard
-                icon={Tag}
-                title="Nenhuma despesa registrada"
-                description="Quando você cadastrar despesas, verá aqui como seus gastos se distribuem por categoria."
+            <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+              <SummaryCard
+                label="Saldo disponível"
+                icon={Wallet}
+                tone="brand"
+                value={availableBalance}
+                hint="Suas informações aparecerão aqui após o primeiro lançamento."
               />
-            )}
-          </DashboardCard>
-        </section>
 
-        <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-          <DashboardCard title="Movimentações recentes">
-            {hasTransactions ? (
-              <ul className="mt-4 flex flex-col gap-3">
-                {transactions.map((transaction) => (
-                  <li
-                    key={transaction.id}
-                    className="flex items-center justify-between gap-3 text-sm"
-                  >
-                    <span className="font-medium text-slate-700">
-                      {transaction.description}
-                    </span>
-
-                    <span
-                      className={
-                        transaction.type === "income"
-                          ? "text-emerald-600"
-                          : "text-rose-600"
-                      }
-                    >
-                      {new Intl.NumberFormat("pt-BR", {
-                        style: "currency",
-                        currency: "BRL",
-                      }).format(transaction.amount)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyStateCard
-                icon={FileText}
-                title="Tudo pronto para o seu primeiro lançamento"
-                description="Adicione suas receitas e despesas para começar a acompanhar sua vida financeira em tempo real."
-                actionLabel="Adicionar lançamento"
-                actionVariant="primary"
+              <SummaryCard
+                label="Receitas"
+                icon={TrendingDown}
+                tone="positive"
+                value={income}
+                hint="Registre suas entradas para acompanhar o total recebido."
               />
-            )}
-          </DashboardCard>
 
-          <DashboardCard title="Metas financeiras">
-            {hasGoals ? (
-              <ul className="mt-4 flex flex-col gap-3">
-                {goals.map((goal) => (
-                  <li key={goal.id} className="flex flex-col gap-1.5 text-sm">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-medium text-slate-700">
-                        {goal.title}
-                      </span>
-
-                      <span className="text-slate-500">
-                        {Math.round((goal.saved / goal.target) * 100)}%
-                      </span>
-                    </div>
-
-                    <span className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <span
-                        className="block h-full rounded-full bg-[#4F26E9]"
-                        style={{
-                          width: `${Math.min(
-                            (goal.saved / goal.target) * 100,
-                            100,
-                          )}%`,
-                        }}
-                      />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyStateCard
-                icon={Target}
-                title="Dê um destino aos seus planos"
-                description="Crie metas financeiras e acompanhe o quanto falta para conquistar cada objetivo."
-                actionLabel="Criar primeira meta"
-                actionVariant="outline"
+              <SummaryCard
+                label="Despesas"
+                icon={TrendingUp}
+                tone="negative"
+                value={expenses}
+                hint="Registre suas saídas para acompanhar o total gasto."
               />
-            )}
-          </DashboardCard>
-        </section>
 
-        {isLoading && (
-          <p className="mt-6 text-center text-xs text-slate-400">
-            Carregando informações...
-          </p>
+              <SummaryCard
+                label="Resultado do mês"
+                icon={Scale}
+                tone="neutral"
+                value={monthResult}
+                hint="A diferença entre receitas e despesas do mês aparecerá aqui."
+              />
+            </section>
+
+            <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+              <DashboardCard title="Controle de compras">
+                {hasPurchases ? (
+                  <ul className="mt-4 flex flex-col gap-3">
+                    {purchases.map((purchase) => (
+                      <li
+                        key={purchase.id}
+                        className="flex items-center justify-between gap-3 text-sm"
+                      >
+                        <span className="font-medium text-slate-700">
+                          {purchase.name}
+                        </span>
+
+                        <span className="text-slate-500">
+                          {purchase.paidInstallments}/{purchase.installments} parcelas
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyStateCard
+                    icon={CalendarDays}
+                    title="Cadastre e acompanhe suas compras"
+                    description="Registre compras parceladas e bens como carro ou casa para ver quanto já foi pago e quanto ainda falta."
+                  />
+                )}
+              </DashboardCard>
+
+              <DashboardCard title="Gastos por categoria">
+                {hasCategories ? (
+                  <ul className="mt-4 flex flex-col gap-3">
+                    {categories.map((category) => (
+                      <li
+                        key={category.name}
+                        className="flex items-center justify-between gap-3 text-sm"
+                      >
+                        <span className="font-medium text-slate-700">
+                          {category.name}
+                        </span>
+
+                        <span className="text-slate-500">
+                          {new Intl.NumberFormat("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          }).format(category.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyStateCard
+                    icon={Tag}
+                    title="Nenhuma despesa registrada"
+                    description="Quando você cadastrar despesas, verá aqui como seus gastos se distribuem por categoria."
+                  />
+                )}
+              </DashboardCard>
+            </section>
+
+            <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+              <DashboardCard title="Movimentações recentes">
+                {hasTransactions ? (
+                  <ul className="mt-4 flex flex-col gap-3">
+                    {transactions.map((transaction) => (
+                      <li
+                        key={transaction.id}
+                        className="flex items-center justify-between gap-3 text-sm"
+                      >
+                        <span className="font-medium text-slate-700">
+                          {transaction.description}
+                        </span>
+
+                        <span
+                          className={
+                            transaction.type === "income"
+                              ? "text-emerald-600"
+                              : "text-rose-600"
+                          }
+                        >
+                          {new Intl.NumberFormat("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          }).format(transaction.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyStateCard
+                    icon={FileText}
+                    title="Tudo pronto para o seu primeiro lançamento"
+                    description="Adicione suas receitas e despesas para começar a acompanhar sua vida financeira em tempo real."
+                    actionLabel="Adicionar lançamento"
+                    actionVariant="primary"
+                  />
+                )}
+              </DashboardCard>
+
+              <DashboardCard title="Metas financeiras">
+                {hasGoals ? (
+                  <ul className="mt-4 flex flex-col gap-3">
+                    {goals.map((goal) => (
+                      <li key={goal.id} className="flex flex-col gap-1.5 text-sm">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-medium text-slate-700">
+                            {goal.title}
+                          </span>
+
+                          <span className="text-slate-500">
+                            {Math.round((goal.saved / goal.target) * 100)}%
+                          </span>
+                        </div>
+
+                        <span className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                          <span
+                            className="block h-full rounded-full bg-[#4F26E9]"
+                            style={{
+                              width: `${Math.min(
+                                (goal.saved / goal.target) * 100,
+                                100,
+                              )}%`,
+                            }}
+                          />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <EmptyStateCard
+                    icon={Target}
+                    title="Dê um destino aos seus planos"
+                    description="Crie metas financeiras e acompanhe o quanto falta para conquistar cada objetivo."
+                    actionLabel="Criar primeira meta"
+                    actionVariant="outline"
+                  />
+                )}
+              </DashboardCard>
+            </section>
+          </>
         )}
       </main>
 

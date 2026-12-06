@@ -7,6 +7,8 @@ import { CategoriesModule } from './categories/categories.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { FixedExpensesModule } from './fixed-expenses/fixed-expenses.module';
 import { AdminModule } from './admin/admin.module';
+import { PurchasesModule } from './purchases/purchases.module';
+import { GoalsModule } from './goals/goals.module';
 
 @Module({
   imports: [
@@ -22,6 +24,7 @@ import { AdminModule } from './admin/admin.module';
     database: process.env.DB_NAME || 'organizador_financeiro',
     autoLoadEntities: true,
     synchronize: false,
+    logging: ['query'],
     }),
     AuthModule,
     AccountsModule,
@@ -29,6 +32,8 @@ import { AdminModule } from './admin/admin.module';
     TransactionsModule,
     FixedExpensesModule,
     AdminModule,
+    PurchasesModule,
+    GoalsModule,
   ],
 })
 export class AppModule {}

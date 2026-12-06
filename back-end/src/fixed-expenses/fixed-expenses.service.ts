@@ -13,6 +13,7 @@ import {
   UploadedReceiptFile,
   validateReceiptFile,
 } from '../transactions/receipt';
+import { GoalsService } from '../goals/goals.service';
 import { Movimentacao } from '../transactions/transaction.entity';
 import { CreateFixedExpenseDto } from './dto/create-fixed-expense.dto';
 import { CreateFixedExpensePaymentDto } from './dto/create-fixed-expense-payment.dto';
@@ -23,6 +24,9 @@ import { GastoFixo } from './fixed-expense.entity';
 
 const FIXED_EXPENSE_CATEGORY = 'Gastos Fixos';
 const FIXED_EXPENSE_CATEGORY_COLOR = '#030862';
+
+const INSUFFICIENT_BALANCE_MESSAGE =
+  'Saldo insuficiente na conta para realizar este pagamento.';
 
 interface PaymentRow {
   id_movimentacao: number;
@@ -83,6 +87,7 @@ export class FixedExpensesService {
     private readonly fixedExpensesRepository: Repository<GastoFixo>,
     private readonly dataSource: DataSource,
     private readonly storageService: StorageService,
+    private readonly goalsService: GoalsService,
   ) {}
 
   async findAll(userId: number) {
@@ -283,6 +288,10 @@ export class FixedExpensesService {
           }),
         );
 
+        await this.goalsService.recalculateByCategories(manager, userId, [
+          category.id,
+        ]);
+
         const account = await manager.findOneOrFail(ContaFinanceira, {
           where: { id: dto.accountId },
         });
@@ -382,7 +391,7 @@ export class FixedExpensesService {
               m.valor AS valor_pago,
               cf.id AS id_conta_financeira,
               cf.nome_conta AS conta_financeira,
-              COALESCE(m.comprovante_url, m.comprovante_dados) AS comprovante_ref
+              m.comprovante_url AS comprovante_ref
          FROM movimentacao m
         INNER JOIN conta_financeira cf ON m.id_conta_financeira = cf.id
         INNER JOIN categoria cat ON m.id_categoria = cat.id
@@ -473,17 +482,32 @@ export class FixedExpensesService {
     accountId: number,
     deltaInCents: number,
   ) {
-    const result = await manager
+    const query = manager
       .createQueryBuilder()
       .update(ContaFinanceira)
       .set({ saldoAtual: () => 'saldo_atual + :delta' })
       .where('id = :accountId AND id_usuario = :userId', { accountId, userId })
-      .setParameter('delta', (deltaInCents / 100).toFixed(2))
-      .execute();
+      .setParameter('delta', (deltaInCents / 100).toFixed(2));
 
-    if (!result.affected) {
+    if (deltaInCents < 0) {
+      query.andWhere('saldo_atual + :delta >= 0');
+    }
+
+    const result = await query.execute();
+
+    if (result.affected) {
+      return;
+    }
+
+    const accountExists = await manager.count(ContaFinanceira, {
+      where: { id: accountId, usuario: { id: userId } },
+    });
+
+    if (!accountExists) {
       throw new NotFoundException('Conta não encontrada.');
     }
+
+    throw new BadRequestException(INSUFFICIENT_BALANCE_MESSAGE);
   }
 
   private async toPayment(row: PaymentRow) {

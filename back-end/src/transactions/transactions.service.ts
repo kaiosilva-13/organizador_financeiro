@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { ContaFinanceira } from '../accounts/account.entity';
 import { Categoria } from '../categories/category.entity';
+import { GoalsService } from '../goals/goals.service';
 import { StorageService } from '../storage/storage.service';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
@@ -11,6 +12,11 @@ import { UploadedReceiptFile, validateReceiptFile } from './receipt';
 import { Movimentacao } from './transaction.entity';
 
 const TYPE_TO_DB = { income: 'RECEITA', expense: 'DESPESA' } as const;
+
+const EXPENSE_DB_TYPE = TYPE_TO_DB.expense;
+
+const INSUFFICIENT_BALANCE_MESSAGE =
+  'Saldo insuficiente na conta para realizar esta movimentação.';
 
 const ACCENTED = 'áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ';
 const UNACCENTED = 'aaaaaeeeeiiiiooooouuuucaaaaaeeeeiiiiooooouuuuc';
@@ -65,7 +71,8 @@ export class TransactionsService {
     private readonly categoriesRepository: Repository<Categoria>,
     private readonly storageService: StorageService,
     private readonly dataSource: DataSource,
-  ) { }
+    private readonly goalsService: GoalsService,
+  ) {}
 
   async findAll(userId: number, query: ListTransactionsQueryDto) {
     const { accountId, page, limit } = query;
@@ -163,6 +170,7 @@ export class TransactionsService {
           userId,
           dto.accountId,
           signedCents(TYPE_TO_DB[dto.type], dto.amount),
+          INSUFFICIENT_BALANCE_MESSAGE,
         );
 
         const { id } = await manager.save(
@@ -178,6 +186,13 @@ export class TransactionsService {
             comprovanteUrl: receiptUrl,
           }),
         );
+
+        // Nova despesa: atualiza o valor gasto das metas dessa categoria.
+        if (TYPE_TO_DB[dto.type] === EXPENSE_DB_TYPE) {
+          await this.goalsService.recalculateByCategories(manager, userId, [
+            dto.categoryId,
+          ]);
+        }
 
         return manager.findOneOrFail(Movimentacao, { where: { id } });
       });
@@ -230,6 +245,10 @@ export class TransactionsService {
         }
 
         const previousEffect = signedCents(existing.tipo, existing.valor);
+        // Categoria e tipo antes da edição: se a despesa mudou de categoria ou
+        // deixou de ser despesa, as metas antigas também precisam ser refeitas.
+        const previousCategoryId = existing.idCategoria;
+        const previousType = existing.tipo;
 
         if (dto.title !== undefined) {
           existing.titulo = dto.title;
@@ -270,10 +289,27 @@ export class TransactionsService {
             userId,
             existing.idContaFinanceira,
             balanceDelta,
+            'Saldo insuficiente na conta para salvar esta alteração.',
           );
         }
 
         await manager.save(existing);
+
+        const affectedCategoryIds: number[] = [];
+
+        if (previousType === EXPENSE_DB_TYPE) {
+          affectedCategoryIds.push(previousCategoryId);
+        }
+
+        if (existing.tipo === EXPENSE_DB_TYPE) {
+          affectedCategoryIds.push(existing.idCategoria);
+        }
+
+        await this.goalsService.recalculateByCategories(
+          manager,
+          userId,
+          affectedCategoryIds,
+        );
 
         return manager.findOneOrFail(Movimentacao, { where: { id } });
       });
@@ -308,14 +344,28 @@ export class TransactionsService {
 
       receiptUrlToRemove = existing.comprovanteUrl;
 
+      // Excluir uma receita estorna o valor: se ele já foi gasto, o saldo
+      // ficaria negativo e a exclusão é bloqueada.
       await this.applyBalanceDelta(
         manager,
         userId,
         existing.idContaFinanceira,
         -signedCents(existing.tipo, existing.valor),
+        'Não é possível excluir esta movimentação porque o saldo da conta ficaria negativo.',
       );
 
+      const removedCategoryId = existing.idCategoria;
+      const wasExpense = existing.tipo === EXPENSE_DB_TYPE;
+
+      // O comprovante fica na própria linha, então sai junto com a movimentação.
       await manager.remove(existing);
+
+      // Despesa excluída: o valor gasto das metas da categoria diminui.
+      if (wasExpense) {
+        await this.goalsService.recalculateByCategories(manager, userId, [
+          removedCategoryId,
+        ]);
+      }
     });
 
     if (receiptUrlToRemove) {
@@ -350,23 +400,48 @@ export class TransactionsService {
     }
   }
 
+  /**
+   * O saldo é calculado no servidor: cada alteração atualiza `saldo_atual` de
+   * forma atômica, na mesma transação da movimentação.
+   *
+   * Regra de negócio: o saldo nunca pode ficar negativo. Quando a alteração é
+   * um débito, a própria condição do `UPDATE` (`saldo_atual + delta >= 0`)
+   * impede a operação, o que também evita corrida entre requisições
+   * simultâneas. Ao lançar a exceção, a transação inteira é desfeita.
+   */
   private async applyBalanceDelta(
     manager: EntityManager,
     userId: number,
     accountId: number,
     deltaInCents: number,
+    insufficientBalanceMessage = INSUFFICIENT_BALANCE_MESSAGE,
   ) {
-    const result = await manager
+    const query = manager
       .createQueryBuilder()
       .update(ContaFinanceira)
       .set({ saldoAtual: () => 'saldo_atual + :delta' })
       .where('id = :accountId AND id_usuario = :userId', { accountId, userId })
-      .setParameter('delta', (deltaInCents / 100).toFixed(2))
-      .execute();
+      .setParameter('delta', (deltaInCents / 100).toFixed(2));
 
-    if (!result.affected) {
+    if (deltaInCents < 0) {
+      query.andWhere('saldo_atual + :delta >= 0');
+    }
+
+    const result = await query.execute();
+
+    if (result.affected) {
+      return;
+    }
+
+    const accountExists = await manager.count(ContaFinanceira, {
+      where: { id: accountId, usuario: { id: userId } },
+    });
+
+    if (!accountExists) {
       throw new NotFoundException('Conta não encontrada.');
     }
+
+    throw new BadRequestException(insufficientBalanceMessage);
   }
 
   private async toResponse(transaction: Movimentacao) {

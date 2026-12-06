@@ -4,16 +4,56 @@ import type { Cache } from 'cache-manager';
 import { DataSource } from 'typeorm';
 import { isAdminEmail } from '../auth/admin.util';
 
-const DELETE_USER_CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 30_000;
+const METRICS_CACHE_KEY = 'admin:metrics';
+
+type UsersPageResponse = {
+  items: Array<{
+    id: number;
+    name: string;
+    email: string;
+    createdAt: Date | string | null;
+  }>;
+  total: number;
+  page: number;
+  totalPages: number;
+};
+
+type AdminMetricsResponse = {
+  users: number;
+  accounts: number;
+  transactions: number;
+  fixedExpenses: number;
+};
 
 @Injectable()
 export class AdminService {
+  private readonly userListCacheKeys = new Set<string>();
+
   constructor(
     private readonly dataSource: DataSource,
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) {}
 
-  async listUsers(page: number, limit: number) {
+  private getUsersCacheKey(page: number, limit: number): string {
+    return `admin:users:page:${page}:limit:${limit}`;
+  }
+
+  private async invalidateAdminReadCaches(): Promise<void> {
+    const keysToDelete = [METRICS_CACHE_KEY, ...this.userListCacheKeys];
+    this.userListCacheKeys.clear();
+
+    await Promise.all(keysToDelete.map((key) => this.cacheManager.del(key)));
+  }
+
+  async listUsers(page: number, limit: number): Promise<UsersPageResponse> {
+    const cacheKey = this.getUsersCacheKey(page, limit);
+    const cached = await this.cacheManager.get<UsersPageResponse>(cacheKey);
+
+    if (cached) {
+      return cached;
+    }
+
     const [{ total }] = await this.dataSource.query(
       'SELECT COUNT(u.id) AS total FROM usuario u',
     );
@@ -37,15 +77,28 @@ export class AdminService {
       [limit, (page - 1) * limit],
     );
 
-    return {
+    const response: UsersPageResponse = {
       items: rows,
       total: totalUsers,
       page,
       totalPages,
     };
+
+    this.userListCacheKeys.add(cacheKey);
+    await this.cacheManager.set(cacheKey, response, CACHE_TTL_MS);
+
+    return response;
   }
 
-  async getMetrics() {
+  async getMetrics(): Promise<AdminMetricsResponse> {
+    const cached = await this.cacheManager.get<AdminMetricsResponse>(
+      METRICS_CACHE_KEY,
+    );
+
+    if (cached) {
+      return cached;
+    }
+
     const [users, transactions, accounts, fixedExpenses] = await Promise.all([
       this.dataSource.query('SELECT COUNT(u.id) AS total FROM usuario u'),
       this.dataSource.query('SELECT COUNT(m.id) AS total FROM movimentacao m'),
@@ -55,12 +108,16 @@ export class AdminService {
       this.dataSource.query('SELECT COUNT(gf.id) AS total FROM gasto_fixo gf'),
     ]);
 
-    return {
+    const response: AdminMetricsResponse = {
       users: Number(users[0].total),
       accounts: Number(accounts[0].total),
       transactions: Number(transactions[0].total),
       fixedExpenses: Number(fixedExpenses[0].total),
     };
+
+    await this.cacheManager.set(METRICS_CACHE_KEY, response, CACHE_TTL_MS);
+
+    return response;
   }
 
   async deleteUser(userId: number) {
@@ -105,13 +162,14 @@ export class AdminService {
       await manager.query('DELETE FROM usuario WHERE id = $1', [userId]);
     });
 
+    await this.invalidateAdminReadCaches();
+
     const result = {
       message: 'Usuário e todos os dados vinculados foram excluídos.',
     };
 
-    await this.cacheManager.set(cacheKey, result, DELETE_USER_CACHE_TTL_MS);
+    await this.cacheManager.set(cacheKey, result, CACHE_TTL_MS);
 
     return result;
   }
-
 }

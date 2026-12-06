@@ -16,7 +16,7 @@ export class StorageService {
     );
   }
 
-  async uploadComprovante(
+ async uploadComprovante(
     receipt: ReceiptInput,
     userId: number,
   ): Promise<string> {
@@ -24,12 +24,17 @@ export class StorageService {
     const rawName: string =
       anyReceipt.originalname ?? anyReceipt.filename ?? anyReceipt.name ?? '';
     const mimeType: string =
-      anyReceipt.mimetype ?? anyReceipt.contentType ?? 'application/octet-stream';
+      anyReceipt.mimeType ??
+      anyReceipt.mimetype ??
+      anyReceipt.contentType ??
+      'application/octet-stream';
 
     const extFromMime = mimeType.split('/')[1]?.split(';')[0];
-    const extFromName = rawName.includes('.')
-      ? rawName.split('.').pop()?.toLowerCase()
-      : undefined;
+    const extFromName =
+      anyReceipt.extension ??
+      (rawName.includes('.')
+        ? rawName.split('.').pop()?.toLowerCase()
+        : undefined);
     const ext = (extFromName || extFromMime || 'bin').replace(/[^a-z0-9]/gi, '');
 
     const filePath = `${userId}/${Date.now()}.${ext}`;
@@ -49,7 +54,6 @@ export class StorageService {
 
     return filePath;
   }
-
   async createSignedUrl(
     pathOrUrl: string,
     expiresInSeconds = 120,

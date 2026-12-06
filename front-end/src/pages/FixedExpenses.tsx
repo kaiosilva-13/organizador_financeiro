@@ -11,9 +11,21 @@ import FixedExpensesAccountBalances from "../components/fixedExpenses/FixedExpen
 import FixedExpensesTable from "../components/fixedExpenses/FixedExpensesTable";
 import AccountModal from "../components/modals/AccountModal";
 import TransactionsEmptyState from "../components/transactions/TransactionsEmptyState";
+import { AccountBalancesSkeleton } from "../components/ui/CardGridSkeleton";
+import Skeleton from "../components/ui/Skeleton";
+import TableSkeleton from "../components/ui/TableSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
 import { API_URL } from '../services/api';
-import { formatCurrency } from "../lib/currency";
+import {
+  cacheAccounts,
+  getCachedAccounts,
+  shouldWaitForAccounts,
+} from "../lib/accountsCache";
+import {
+  INSUFFICIENT_BALANCE_MESSAGE,
+  formatCurrency,
+  wouldOverdraw,
+} from "../lib/currency";
 import {
   getTodayISO,
   hasPaymentInMonth,
@@ -52,10 +64,16 @@ import type {
  * exclusão do gasto fixo preserva as movimentações já realizadas.
  */
 function FixedExpenses() {
-  const userName = useAuthenticatedUser();
+  const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => getCachedAccounts() ?? [],
+  );
+  // Se a lista de contas já é conhecida, o carregamento da faixa de saldos não
+  // precisa de skeleton — especialmente quando ela está vazia.
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(() =>
+    shouldWaitForAccounts(),
+  );
   const [accountsError, setAccountsError] = useState("");
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [lastPayment, setLastPayment] = useState<{
@@ -166,7 +184,10 @@ function FixedExpenses() {
     return () => window.clearTimeout(timer);
   }, [actionError]);
 
-  const isLoading = isLoadingAccounts || isLoadingExpenses;
+  // Sem contas, não há saldos nem gastos fixos para carregar: o estado vazio
+  // pode aparecer imediatamente, sem skeleton.
+  const isLoading =
+    isLoadingAccounts || (accounts.length > 0 && isLoadingExpenses);
   const loadError = accountsError || expensesError;
   const sortedExpenses = useMemo(() => sortFixedExpenses(expenses), [expenses]);
   const hasAccounts = accounts.length > 0;
@@ -277,6 +298,11 @@ function FixedExpenses() {
 
       if (hasPaymentInMonth(payingExpense)) {
         throw new Error("Este gasto fixo já foi pago no mês atual.");
+      }
+
+      // O servidor valida de novo; aqui só evitamos a ida e volta à API.
+      if (wouldOverdraw(selectedAccount.balance, -payingExpense.estimatedAmount)) {
+        throw new Error(INSUFFICIENT_BALANCE_MESSAGE);
       }
 
       /*
@@ -426,7 +452,9 @@ function FixedExpenses() {
         balance: Number(data.balance ?? input.balance),
       };
 
-      setAccounts((currentAccounts) => [...currentAccounts, savedAccount]);
+      const nextAccounts = [...accounts, savedAccount];
+      setAccounts(nextAccounts);
+      cacheAccounts(nextAccounts);
       setIsAccountModalOpen(false);
       setFeedback("Conta financeira cadastrada com sucesso.");
     } catch (error) {
@@ -438,7 +466,7 @@ function FixedExpenses() {
           : "Ocorreu um erro ao cadastrar a conta.",
       );
     }
-  }, []);
+  }, [accounts]);
 
   return (
     <div className="min-h-svh bg-slate-50">
@@ -446,6 +474,7 @@ function FixedExpenses() {
         items={DASHBOARD_NAV_ITEMS}
         activeKey="fixed-expenses"
         userName={userName}
+        isLoadingUser={isLoadingProfile}
       />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -461,15 +490,20 @@ function FixedExpenses() {
             </p>
           </div>
 
-          {!isLoading && !loadError && activeAccount && (
-            <button
-              type="button"
-              onClick={handleOpenCreateExpense}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-5 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99]"
-            >
-              <Plus size={18} aria-hidden="true" />
-              Cadastrar Gasto Fixo
-            </button>
+          {isLoading ? (
+            <Skeleton className="h-11 w-44 rounded-lg" />
+          ) : (
+            !loadError &&
+            activeAccount && (
+              <button
+                type="button"
+                onClick={handleOpenCreateExpense}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#4F26E9] px-5 text-sm font-semibold text-white transition hover:bg-[#411DCB] active:scale-[0.99]"
+              >
+                <Plus size={18} aria-hidden="true" />
+                Cadastrar Gasto Fixo
+              </button>
+            )
           )}
         </header>
 
@@ -522,9 +556,16 @@ function FixedExpenses() {
         )}
 
         {isLoading && (
-          <div className="mt-6 space-y-4" aria-label="Carregando gastos fixos">
-            <div className="h-[118px] animate-pulse rounded-2xl border border-slate-200 bg-white" />
-            <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+          <div className="mt-6 flex flex-col gap-4">
+            <AccountBalancesSkeleton />
+            <TableSkeleton
+              rows={5}
+              columns={5}
+              title="Gastos fixos cadastrados"
+              subtitle="Acompanhe vencimentos, status e pagamentos mensais."
+              footerVariant="info"
+              breakpoint="lg"
+            />
           </div>
         )}
 
