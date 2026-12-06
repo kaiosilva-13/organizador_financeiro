@@ -63,11 +63,10 @@ function getTodayISO() {
 }
 
 function fieldClasses(hasError: boolean) {
-  return `h-11 w-full rounded-lg border bg-white px-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-1 ${
-    hasError
+  return `h-11 w-full rounded-lg border bg-white px-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-1 ${hasError
       ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500"
       : "border-slate-300 focus:border-[#4F26E9] focus:ring-[#4F26E9]"
-  }`;
+    }`;
 }
 
 function RequiredMark() {
@@ -269,9 +268,9 @@ function TransactionModalContent({
         categoryId: isCreatingCategory ? "" : selectedCategoryId,
         newCategory: isCreatingCategory
           ? {
-              name: newCategoryName.trim(),
-              color: newCategoryColor,
-            }
+            name: newCategoryName.trim(),
+            color: newCategoryColor,
+          }
           : null,
         date,
         receiptFile,
@@ -344,18 +343,16 @@ function TransactionModalContent({
                 type="button"
                 aria-pressed={type === "income"}
                 onClick={() => setType("income")}
-                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
-                  type === "income"
+                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${type === "income"
                     ? "bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-200"
                     : "text-slate-500 hover:text-slate-700"
-                }`}
+                  }`}
               >
                 <span
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                    type === "income"
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${type === "income"
                       ? "bg-emerald-100 text-emerald-600"
                       : "bg-white text-slate-400"
-                  }`}
+                    }`}
                 >
                   <ArrowDownLeft size={17} aria-hidden="true" />
                 </span>
@@ -372,18 +369,16 @@ function TransactionModalContent({
                 type="button"
                 aria-pressed={type === "expense"}
                 onClick={() => setType("expense")}
-                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
-                  type === "expense"
+                className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition ${type === "expense"
                     ? "bg-white text-rose-700 shadow-sm ring-1 ring-rose-200"
                     : "text-slate-500 hover:text-slate-700"
-                }`}
+                  }`}
               >
                 <span
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                    type === "expense"
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${type === "expense"
                       ? "bg-rose-100 text-rose-600"
                       : "bg-white text-slate-400"
-                  }`}
+                    }`}
                 >
                   <ArrowUpRight size={17} aria-hidden="true" />
                 </span>
@@ -606,11 +601,10 @@ function TransactionModalContent({
                           onClick={() => setNewCategoryColor(color)}
                           aria-label={`Selecionar a cor ${color}`}
                           aria-pressed={isSelected}
-                          className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition ${
-                            isSelected
+                          className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition ${isSelected
                               ? "scale-110 border-[#0B0B45]"
                               : "border-transparent hover:scale-105"
-                          }`}
+                            }`}
                           style={{ backgroundColor: color }}
                         >
                           {isSelected && (
@@ -761,21 +755,22 @@ function TransactionModalContent({
                 {existingReceipt && !receiptFile && (
                   <button
                     type="button"
-                    onClick={() => {
-                      openReceipt(existingReceipt).catch((error) => {
+                    onClick={async () => {
+                      try {
+                        await openReceipt(existingReceipt);
+                      } catch (error) {
                         window.alert(
                           error instanceof Error
                             ? error.message
                             : "Não foi possível abrir o comprovante.",
                         );
-                      });
+                      }
                     }}
                     className="shrink-0 text-xs font-semibold text-[#4F26E9] transition hover:underline"
                   >
                     Abrir
                   </button>
                 )}
-
                 <button
                   type="button"
                   onClick={handleRemoveReceipt}
@@ -795,11 +790,10 @@ function TransactionModalContent({
                 }}
                 onDragLeave={() => setIsDraggingFile(false)}
                 onDrop={handleReceiptDrop}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition focus-within:ring-2 focus-within:ring-[#4F26E9] focus-within:ring-offset-2 ${
-                  isDraggingFile
+                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition focus-within:ring-2 focus-within:ring-[#4F26E9] focus-within:ring-offset-2 ${isDraggingFile
                     ? "border-[#4F26E9] bg-indigo-50"
                     : "border-slate-300 bg-slate-50/60 hover:border-[#4F26E9] hover:bg-indigo-50/40"
-                }`}
+                  }`}
               >
                 <UploadCloud
                   size={22}
