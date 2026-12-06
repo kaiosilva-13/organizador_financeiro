@@ -1,16 +1,18 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import { DataSource } from 'typeorm';
 import { isAdminEmail } from '../auth/admin.util';
 
+const DELETE_USER_CACHE_TTL_MS = 15_000;
+
 @Injectable()
 export class AdminService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
+  ) {}
 
-  /** GET /api/admin/users — lista paginada de usuários cadastrados. */
   async listUsers(page: number, limit: number) {
     const [{ total }] = await this.dataSource.query(
       'SELECT COUNT(u.id) AS total FROM usuario u',
@@ -43,7 +45,6 @@ export class AdminService {
     };
   }
 
-  /** GET /api/admin/metrics — contagens reais do banco (relatório do sistema). */
   async getMetrics() {
     const [users, transactions, accounts, fixedExpenses] = await Promise.all([
       this.dataSource.query('SELECT COUNT(u.id) AS total FROM usuario u'),
@@ -62,16 +63,16 @@ export class AdminService {
     };
   }
 
-  /**
-   * DELETE /api/admin/users/:id — exclusão em cascata.
-   *
-   * Tudo que pertence ao usuário é apagado numa única transação (ou apaga
-   * tudo, ou não apaga nada). A ordem respeita as chaves estrangeiras:
-   * movimentações → gastos fixos → contas financeiras → categorias próprias
-   * → usuário. As FKs com ON DELETE CASCADE do banco continuam como rede de
-   * segurança para qualquer outra tabela ligada ao usuário.
-   */
   async deleteUser(userId: number) {
+    const cacheKey = `admin:delete-user:${userId}`;
+    const cachedResult = await this.cacheManager.get<{ message: string }>(
+      cacheKey,
+    );
+
+    if (cachedResult) {
+      return cachedResult;
+    }
+
     await this.dataSource.transaction(async (manager) => {
       const found: Array<{ id: number; email: string }> = await manager.query(
         'SELECT id, email FROM usuario WHERE id = $1',
@@ -104,6 +105,13 @@ export class AdminService {
       await manager.query('DELETE FROM usuario WHERE id = $1', [userId]);
     });
 
-    return { message: 'Usuário e todos os dados vinculados foram excluídos.' };
+    const result = {
+      message: 'Usuário e todos os dados vinculados foram excluídos.',
+    };
+
+    await this.cacheManager.set(cacheKey, result, DELETE_USER_CACHE_TTL_MS);
+
+    return result;
   }
+
 }
