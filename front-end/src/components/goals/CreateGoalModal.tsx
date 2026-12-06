@@ -17,7 +17,7 @@ type CreateGoalModalProps = {
  * Cadastro de meta financeira.
  *
  * O formulário compartilhado apenas coleta e valida os dados. A persistência
- * será conectada neste fluxo quando o endpoint de metas estiver disponível.
+ * (`POST /api/goals`) é feita por `onSubmit`, definido pela página.
  */
 function CreateGoalModal({
   isOpen,
@@ -26,7 +26,6 @@ function CreateGoalModal({
   onSubmit,
   getSpentPreview,
 }: CreateGoalModalProps) {
-  // TODO [BACKEND]: Conectar endpoint POST /api/goals para persistir a nova meta financeira vinculada ao usuário e à categoria selecionada.
   if (!isOpen) {
     return null;
   }

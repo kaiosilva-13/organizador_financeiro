@@ -1,14 +1,5 @@
 import type { FinancialGoal } from "../types/goal";
 
-/** Gera um identificador local enquanto POST /api/goals não está disponível. */
-export function createGoalId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `goal-${crypto.randomUUID()}`;
-  }
-
-  return `goal-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
 /** Converte `YYYY-MM-DD` para o formato brasileiro `DD/MM/YYYY`. */
 export function formatGoalDate(date: string): string {
   if (!date) {

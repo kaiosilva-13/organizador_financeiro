@@ -11,6 +11,7 @@ import {
   UploadedReceiptFile,
   validateReceiptFile,
 } from '../transactions/receipt';
+import { GoalsService } from '../goals/goals.service';
 import { Movimentacao } from '../transactions/transaction.entity';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { PayInstallmentDto } from './dto/pay-installment.dto';
@@ -182,6 +183,7 @@ export class PurchasesService {
     @InjectRepository(ControleCompra)
     private readonly purchasesRepository: Repository<ControleCompra>,
     private readonly dataSource: DataSource,
+    private readonly goalsService: GoalsService,
   ) {}
 
   async findAll(userId: number) {
@@ -353,6 +355,12 @@ export class PurchasesService {
           comprovanteDados: receipt?.dados ?? null,
         }),
       );
+
+      // O pagamento da parcela é uma despesa da categoria "Compra Parcelada":
+      // atualiza as metas dessa categoria na mesma transação.
+      await this.goalsService.recalculateByCategories(manager, userId, [
+        category.id,
+      ]);
 
       await manager
         .createQueryBuilder()

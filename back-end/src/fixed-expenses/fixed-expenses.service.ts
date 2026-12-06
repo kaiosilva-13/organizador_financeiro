@@ -12,6 +12,7 @@ import {
   UploadedReceiptFile,
   validateReceiptFile,
 } from '../transactions/receipt';
+import { GoalsService } from '../goals/goals.service';
 import { Movimentacao } from '../transactions/transaction.entity';
 import { CreateFixedExpenseDto } from './dto/create-fixed-expense.dto';
 import { CreateFixedExpensePaymentDto } from './dto/create-fixed-expense-payment.dto';
@@ -89,6 +90,7 @@ export class FixedExpensesService {
     @InjectRepository(GastoFixo)
     private readonly fixedExpensesRepository: Repository<GastoFixo>,
     private readonly dataSource: DataSource,
+    private readonly goalsService: GoalsService,
   ) {}
 
   async findAll(userId: number) {
@@ -295,6 +297,12 @@ export class FixedExpensesService {
           comprovanteDados: receipt?.dados ?? null,
         }),
       );
+
+      // O pagamento é uma despesa da categoria "Gastos Fixos": atualiza as
+      // metas dessa categoria na mesma transação.
+      await this.goalsService.recalculateByCategories(manager, userId, [
+        category.id,
+      ]);
 
       const account = await manager.findOneOrFail(ContaFinanceira, {
         where: { id: dto.accountId },

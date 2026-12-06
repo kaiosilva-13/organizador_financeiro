@@ -25,7 +25,7 @@ function DeleteGoalModalContent({
     setError("");
 
     try {
-      // TODO [BACKEND]: Conectar endpoint DELETE /api/goals/:id para remover a meta financeira selecionada do banco de dados.
+      // A chamada a DELETE /api/goals/:id é feita por `onConfirm` (página).
       await onConfirm();
     } catch (confirmError) {
       setError(

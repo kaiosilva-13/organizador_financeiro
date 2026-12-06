@@ -17,8 +17,13 @@ import {
   getCachedAccounts,
   shouldWaitForAccounts,
 } from "../lib/accountsCache";
-import { createGoalId } from "../lib/goals";
-import { fetchGoalSpentAmount } from "../lib/goalsApi";
+import {
+  createGoal,
+  deleteGoal,
+  fetchGoals,
+  fetchGoalSpentPreview,
+  updateGoal,
+} from "../lib/goalsApi";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import { fetchAccounts, fetchCategories } from "../lib/transactionsApi";
 import { API_URL } from "../services/api";
@@ -36,11 +41,9 @@ import type { TransactionCategory } from "../types/transaction";
  * O fluxo da tela é:
  * 1. valida se o usuário possui ao menos uma conta financeira ativa;
  * 2. exibe o estado vazio adequado (sem conta ou sem meta);
- * 3. permite cadastrar, editar e excluir metas mantidas no estado local;
- * 4. calcula o valor já gasto a partir das despesas da categoria no período.
- *
- * A persistência definitiva será feita pelos endpoints `/api/goals`, cujos
- * pontos de integração estão marcados com `TODO [BACKEND]` ao longo do arquivo.
+ * 3. permite cadastrar, editar e excluir metas pelos endpoints `/api/goals`;
+ * 4. exibe o valor já gasto, calculado pelo servidor a partir das despesas da
+ *    categoria no período da meta (refeito a cada movimentação).
  */
 function FinancialGoals() {
   const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
@@ -71,7 +74,8 @@ function FinancialGoals() {
 
     async function loadAccounts() {
       try {
-        // TODO [BACKEND]: Consultar GET /api/accounts para validar se o usuário possui ao menos uma conta financeira ativa antes de liberar o cadastro de metas.
+        // Valida se o usuário possui ao menos uma conta financeira antes de
+        // liberar o cadastro de metas.
         const data = await fetchAccounts();
 
         if (isMounted) {
@@ -105,13 +109,12 @@ function FinancialGoals() {
 
     async function loadGoals() {
       try {
-        // TODO [BACKEND]: Substituir estado local por chamada GET /api/goals para listar as metas financeiras do usuário, trazendo o campo 'valorJaGasto' calculado dinamicamente pelo back-end a partir da soma das despesas da respectiva categoria entre 'dataInicio' e 'dataFim'.
-        //
-        // Enquanto o endpoint não existe, as metas são mantidas apenas no
-        // estado local e começam vazias a cada nova visita à página.
-        await Promise.resolve();
+        // As metas já chegam com `spentAmount` (valor já gasto) calculado
+        // pelo servidor.
+        const data = await fetchGoals();
 
         if (isMounted) {
+          setGoals(data);
           setGoalsError("");
         }
       } catch (error) {
@@ -176,66 +179,19 @@ function FinancialGoals() {
   const loadError = accountsError || (hasAccounts ? goalsError : "");
 
   /**
-   * Recalcula o valor já gasto de uma meta.
-   *
-   * A chamada é feita em segundo plano para que a tabela apareça
-   * imediatamente após o cadastro/edição. Quando o back-end passar a devolver
-   * `valorJaGasto`, esta função e `fetchGoalSpentAmount` podem ser removidas.
-   */
-  const refreshGoalSpent = useCallback(
-    async (goal: FinancialGoal) => {
-      try {
-        const spentAmount = await fetchGoalSpentAmount(goal, accounts);
-
-        setGoals((currentGoals) =>
-          currentGoals.map((currentGoal) => {
-            const isSameGoal =
-              currentGoal.id === goal.id &&
-              currentGoal.category.id === goal.category.id &&
-              currentGoal.startDate === goal.startDate &&
-              currentGoal.endDate === goal.endDate;
-
-            return isSameGoal
-              ? { ...currentGoal, spentAmount }
-              : currentGoal;
-          }),
-        );
-      } catch (error) {
-        console.error(
-          "Erro ao calcular o valor já gasto da meta financeira:",
-          error,
-        );
-      }
-    },
-    [accounts],
-  );
-
-  /**
-   * Calcula a prévia exibida no formulário antes de salvar a meta.
-   *
-   * A leitura é feita sem alterar a lista de metas. Quando o backend passar a
-   * expor `valorJaGasto`, a prévia pode consumir o mesmo agregado do servidor.
+   * Prévia exibida no formulário antes de salvar a meta: soma das despesas da
+   * categoria no período informado, calculada pelo servidor. A lista de metas
+   * não é alterada.
    */
   const getGoalSpentPreview = useCallback(
     async (input: GoalSpentPreviewInput) => {
-      const category = categories.find(
-        (currentCategory) => currentCategory.id === input.categoryId,
-      );
-
-      if (!category || !input.startDate || !input.endDate) {
+      if (!input.categoryId || !input.startDate || !input.endDate) {
         return 0;
       }
 
-      return fetchGoalSpentAmount(
-        {
-          category,
-          startDate: input.startDate,
-          endDate: input.endDate,
-        },
-        accounts,
-      );
+      return fetchGoalSpentPreview(input);
     },
-    [accounts, categories],
+    [],
   );
 
   const handleOpenCreateModal = useCallback(() => {
@@ -258,59 +214,23 @@ function FinancialGoals() {
     setDeletingGoal(null);
   }, []);
 
-  const handleCreateGoal = useCallback(
-    (input: GoalFormInput) => {
-      const category = categories.find(
-        (currentCategory) => currentCategory.id === input.categoryId,
-      );
+  // Em caso de erro, a exceção sobe até o formulário, que exibe a mensagem
+  // sem fechar o modal.
+  const handleCreateGoal = useCallback(async (input: GoalFormInput) => {
+    const newGoal = await createGoal(input);
 
-      if (!category) {
-        throw new Error("Selecione uma categoria válida para a meta.");
-      }
-
-      const newGoal: FinancialGoal = {
-        id: createGoalId(),
-        title: input.title,
-        maxAmount: input.maxAmount,
-        category,
-        startDate: input.startDate,
-        endDate: input.endDate,
-        // TODO [BACKEND]: O valor já gasto deve ser calculado e devolvido pelo
-        // servidor (soma das despesas da categoria entre `startDate` e
-        // `endDate`). O valor zero é apenas o fallback local até a integração.
-        spentAmount: 0,
-      };
-
-      setGoals((currentGoals) => [...currentGoals, newGoal]);
-      setIsCreateModalOpen(false);
-      setFeedback(`Meta "${newGoal.title}" cadastrada com sucesso.`);
-      void refreshGoalSpent(newGoal);
-    },
-    [categories, refreshGoalSpent],
-  );
+    setGoals((currentGoals) => [...currentGoals, newGoal]);
+    setIsCreateModalOpen(false);
+    setFeedback(`Meta "${newGoal.title}" cadastrada com sucesso.`);
+  }, []);
 
   const handleUpdateGoal = useCallback(
-    (input: GoalFormInput) => {
+    async (input: GoalFormInput) => {
       if (!editingGoal) {
         throw new Error("Selecione uma meta financeira para editar.");
       }
 
-      const category = categories.find(
-        (currentCategory) => currentCategory.id === input.categoryId,
-      );
-
-      if (!category) {
-        throw new Error("Selecione uma categoria válida para a meta.");
-      }
-
-      const updatedGoal: FinancialGoal = {
-        ...editingGoal,
-        title: input.title,
-        maxAmount: input.maxAmount,
-        category,
-        startDate: input.startDate,
-        endDate: input.endDate,
-      };
+      const updatedGoal = await updateGoal(editingGoal.id, input);
 
       setGoals((currentGoals) =>
         currentGoals.map((goal) =>
@@ -319,9 +239,8 @@ function FinancialGoals() {
       );
       setEditingGoal(null);
       setFeedback(`Meta "${updatedGoal.title}" atualizada com sucesso.`);
-      void refreshGoalSpent(updatedGoal);
     },
-    [categories, editingGoal, refreshGoalSpent],
+    [editingGoal],
   );
 
   const handleConfirmDelete = useCallback(async () => {
@@ -331,8 +250,8 @@ function FinancialGoals() {
 
     const goalToDelete = deletingGoal;
 
-    // TODO [BACKEND]: A exclusão definitiva será feita por DELETE /api/goals/:id.
-    // Até lá, removemos a meta do estado local e atualizamos a tabela.
+    await deleteGoal(goalToDelete.id);
+
     setGoals((currentGoals) =>
       currentGoals.filter((goal) => goal.id !== goalToDelete.id),
     );
