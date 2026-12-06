@@ -1,4 +1,4 @@
-import { Column, Entity, PrimaryGeneratedColumn, VirtualColumn } from 'typeorm';
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
 @Entity('movimentacao')
 export class Movimentacao {
@@ -19,7 +19,7 @@ export class Movimentacao {
   titulo: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
-descricao: string | null;
+  descricao: string | null;
 
   @Column({ type: 'numeric', precision: 10, scale: 2 })
   valor: string;
@@ -35,17 +35,7 @@ descricao: string | null;
   @Column({ name: 'data_transacao', type: 'date' })
   dataTransacao: string;
 
-  /**
-   * Conteúdo do comprovante (binário). Fica fora das consultas por padrão
-   * (`select: false`) para não carregar arquivos na listagem; só é lido em
-   * `GET /transactions/:id/receipt`.
-   */
-  @Column({ name: 'comprovante_dados', type: 'bytea', nullable: true, select: false })
-  comprovanteDados: Buffer | null;
-
-  /** Indica se há comprovante, sem carregar o binário. */
-  @VirtualColumn({
-    query: (alias) => `SELECT ${alias}.comprovante_dados IS NOT NULL`,
-  })
-  temComprovante: boolean;
+  /** URL pública do comprovante armazenado no Supabase Storage. */
+  @Column({ name: 'comprovante_url', type: 'text', nullable: true })
+  comprovanteUrl: string | null;
 }

@@ -1,20 +1,13 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import {BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { ContaFinanceira } from '../accounts/account.entity';
 import { Categoria } from '../categories/category.entity';
+import { StorageService } from '../storage/storage.service';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
-import {
-  detectReceiptMimeType,
-  UploadedReceiptFile,
-  validateReceiptFile,
-} from './receipt';
+import { UploadedReceiptFile, validateReceiptFile } from './receipt';
 import { Movimentacao } from './transaction.entity';
 
 const TYPE_TO_DB = { income: 'RECEITA', expense: 'DESPESA' } as const;
@@ -72,27 +65,9 @@ export class TransactionsService {
     private readonly accountsRepository: Repository<ContaFinanceira>,
     @InjectRepository(Categoria)
     private readonly categoriesRepository: Repository<Categoria>,
+    private readonly storageService: StorageService,
     private readonly dataSource: DataSource,
   ) {}
-
-  /** Lê o arquivo do comprovante direto do banco (apenas do próprio usuário). */
-  async getReceipt(userId: number, id: number) {
-    const row = await this.transactionsRepository
-      .createQueryBuilder('m')
-      .addSelect('m.comprovanteDados')
-      .where('m.id = :id', { id })
-      .andWhere('m.idUsuario = :userId', { userId })
-      .getOne();
-
-    if (!row || !row.comprovanteDados) {
-      throw new NotFoundException('Comprovante não encontrado.');
-    }
-
-    return {
-      tipo: detectReceiptMimeType(row.comprovanteDados),
-      dados: row.comprovanteDados,
-    };
-  }
 
   async findAll(userId: number, query: ListTransactionsQueryDto) {
     const { accountId, page, limit } = query;
@@ -181,33 +156,43 @@ export class TransactionsService {
     await this.assertCategoryAvailable(userId, dto.categoryId);
 
     const receipt = file ? validateReceiptFile(file) : null;
+    const receiptUrl = receipt
+      ? await this.storageService.uploadComprovante(receipt, userId)
+      : null;
 
-    const saved = await this.dataSource.transaction(async (manager) => {
-      await this.applyBalanceDelta(
-        manager,
-        userId,
-        dto.accountId,
-        signedCents(TYPE_TO_DB[dto.type], dto.amount),
-      );
+    try {
+      const saved = await this.dataSource.transaction(async (manager) => {
+        await this.applyBalanceDelta(
+          manager,
+          userId,
+          dto.accountId,
+          signedCents(TYPE_TO_DB[dto.type], dto.amount),
+        );
 
-      const { id } = await manager.save(
-        manager.create(Movimentacao, {
-          idUsuario: userId,
-          idContaFinanceira: dto.accountId,
-          idCategoria: dto.categoryId,
-          titulo: dto.title,
-          descricao: dto.description?.trim() || null,
-          valor: dto.amount.toFixed(2),
-          tipo: TYPE_TO_DB[dto.type],
-          dataTransacao: dto.date,
-          comprovanteDados: receipt?.dados ?? null,
-        }),
-      );
+        const { id } = await manager.save(
+          manager.create(Movimentacao, {
+            idUsuario: userId,
+            idContaFinanceira: dto.accountId,
+            idCategoria: dto.categoryId,
+            titulo: dto.title,
+            descricao: dto.description?.trim() || null,
+            valor: dto.amount.toFixed(2),
+            tipo: TYPE_TO_DB[dto.type],
+            dataTransacao: dto.date,
+            comprovanteUrl: receiptUrl,
+          }),
+        );
 
-      return manager.findOneOrFail(Movimentacao, { where: { id } });
-    });
+        return manager.findOneOrFail(Movimentacao, { where: { id } });
+      });
 
-    return this.toResponse(saved);
+      return this.toResponse(saved);
+    } catch (error) {
+      if (receiptUrl) {
+        await this.storageService.removeComprovanteByUrl(receiptUrl);
+      }
+      throw error;
+    }
   }
 
   async update(
@@ -224,8 +209,21 @@ export class TransactionsService {
 
     const receipt = file ? validateReceiptFile(file) : null;
 
-    const saved = await this.dataSource.transaction(
-      async (manager) => {
+    const current = await this.transactionsRepository.findOne({
+      where: { id, idUsuario: userId },
+    });
+
+    if (!current) {
+      throw new NotFoundException('Movimentação não encontrada.');
+    }
+
+    const previousUrl = current.comprovanteUrl;
+    const uploadedUrl = receipt
+      ? await this.storageService.uploadComprovante(receipt, userId)
+      : null;
+
+    try {
+      const saved = await this.dataSource.transaction(async (manager) => {
         const existing = await manager.findOne(Movimentacao, {
           where: { id, idUsuario: userId },
           lock: { mode: 'pessimistic_write' },
@@ -261,10 +259,10 @@ export class TransactionsService {
           existing.dataTransacao = dto.date;
         }
 
-        if (receipt) {
-          existing.comprovanteDados = receipt.dados;
+        if (uploadedUrl) {
+          existing.comprovanteUrl = uploadedUrl;
         } else if (dto.removeReceipt) {
-          existing.comprovanteDados = null;
+          existing.comprovanteUrl = null;
         }
 
         const balanceDelta =
@@ -282,13 +280,26 @@ export class TransactionsService {
         await manager.save(existing);
 
         return manager.findOneOrFail(Movimentacao, { where: { id } });
-      },
-    );
+      });
 
-    return this.toResponse(saved);
+      if (uploadedUrl && previousUrl) {
+        await this.storageService.removeComprovanteByUrl(previousUrl);
+      } else if (dto.removeReceipt && previousUrl) {
+        await this.storageService.removeComprovanteByUrl(previousUrl);
+      }
+
+      return this.toResponse(saved);
+    } catch (error) {
+      if (uploadedUrl) {
+        await this.storageService.removeComprovanteByUrl(uploadedUrl);
+      }
+      throw error;
+    }
   }
 
   async remove(userId: number, id: number) {
+    let receiptUrlToRemove: string | null = null;
+
     await this.dataSource.transaction(async (manager) => {
       const existing = await manager.findOne(Movimentacao, {
         where: { id, idUsuario: userId },
@@ -299,6 +310,8 @@ export class TransactionsService {
         throw new NotFoundException('Movimentação não encontrada.');
       }
 
+      receiptUrlToRemove = existing.comprovanteUrl;
+
       await this.applyBalanceDelta(
         manager,
         userId,
@@ -306,9 +319,13 @@ export class TransactionsService {
         -signedCents(existing.tipo, existing.valor),
       );
 
-      // O comprovante fica na própria linha, então sai junto com a movimentação.
+      // Remove o registro da movimentação; o comprovante no bucket é limpo em seguida.
       await manager.remove(existing);
     });
+
+    if (receiptUrlToRemove) {
+      await this.storageService.removeComprovanteByUrl(receiptUrlToRemove);
+    }
 
     return { message: 'Movimentação removida com sucesso.' };
   }
@@ -379,15 +396,12 @@ export class TransactionsService {
     };
   }
 
-  /**
-   * O arquivo em si não vai na resposta: o front o baixa (com o token) em
-   * `GET /transactions/:id/receipt`.
-   */
+  /** Retorna a URL pública do comprovante no storage quando existir. */
   private buildReceipt(transaction: Movimentacao) {
-    if (!transaction.temComprovante) {
+    if (!transaction.comprovanteUrl) {
       return null;
     }
 
-    return { url: `/transactions/${transaction.id}/receipt` };
+    return { url: transaction.comprovanteUrl };
   }
 }

@@ -1,21 +1,7 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  ParseIntPipe,
-  Post,
-  Put,
-  Query,
-  Req,
-  StreamableFile,
-  UploadedFile,
-  UseGuards,
-  UseInterceptors,
-} from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import {Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express'; 
 import { Request } from 'express';
+import { memoryStorage } from 'multer';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
@@ -28,6 +14,11 @@ interface AuthenticatedRequest extends Request {
     id: number;
   };
 }
+
+const uploadOptions = {
+  storage: memoryStorage(),
+  limits: { fileSize: RECEIPT_MAX_SIZE },
+};
 
 @Controller('transactions')
 @UseGuards(JwtAuthGuard)
@@ -42,25 +33,8 @@ export class TransactionsController {
     return this.transactionsService.findAll(req.user.id, query);
   }
 
-  /** Devolve o arquivo do comprovante salvo no banco (exige o token JWT). */
-  @Get(':id/receipt')
-  async downloadReceipt(
-    @Req() req: AuthenticatedRequest,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
-    const receipt = await this.transactionsService.getReceipt(req.user.id, id);
-
-    return new StreamableFile(receipt.dados, {
-      type: receipt.tipo,
-      disposition: 'inline',
-      length: receipt.dados.length,
-    });
-  }
-
   @Post()
-  @UseInterceptors(
-    FileInterceptor('receipt', { limits: { fileSize: RECEIPT_MAX_SIZE } }),
-  )
+  @UseInterceptors(FileInterceptor('receipt', uploadOptions))
   create(
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateTransactionDto,
@@ -70,9 +44,7 @@ export class TransactionsController {
   }
 
   @Put(':id')
-  @UseInterceptors(
-    FileInterceptor('receipt', { limits: { fileSize: RECEIPT_MAX_SIZE } }),
-  )
+  @UseInterceptors(FileInterceptor('receipt', uploadOptions))
   update(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,

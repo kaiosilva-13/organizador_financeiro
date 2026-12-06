@@ -20,7 +20,9 @@ export interface UploadedReceiptFile {
 }
 
 export type ValidatedReceipt = {
-  dados: Buffer;
+  buffer: Buffer;
+  mimeType: string;
+  extension: string;
 };
 
 function matchesFileSignature(mimeType: string, bytes: Buffer): boolean {
@@ -80,16 +82,9 @@ export function validateReceiptFile(
     );
   }
 
-  return { dados: file.buffer };
-}
-
-/** Descobre o tipo do comprovante pelo conteúdo (o tipo não é salvo no banco). */
-export function detectReceiptMimeType(bytes: Buffer): string {
-  for (const mimeType of ['application/pdf', 'image/png', 'image/jpeg']) {
-    if (matchesFileSignature(mimeType, bytes)) {
-      return mimeType;
-    }
-  }
-
-  return 'application/octet-stream';
+  return {
+    buffer: file.buffer,
+    mimeType,
+    extension,
+  };
 }
