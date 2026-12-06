@@ -24,7 +24,6 @@ import { GoalsModule } from './goals/goals.module';
     database: process.env.DB_NAME || 'organizador_financeiro',
     autoLoadEntities: true,
     synchronize: false,
-    logging: ['query'],
     }),
     AuthModule,
     AccountsModule,
