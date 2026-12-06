@@ -4,7 +4,7 @@ import type { Cache } from 'cache-manager';
 import { DataSource } from 'typeorm';
 import { isAdminEmail } from '../auth/admin.util';
 
-const DELETE_USER_CACHE_TTL_MS = 15_000;
+const DELETE_USER_CACHE_TTL_MS = 30_000;
 
 @Injectable()
 export class AdminService {
