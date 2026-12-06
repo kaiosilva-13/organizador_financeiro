@@ -6,7 +6,7 @@ import { AdminService } from './admin.service';
 @Module({
   imports: [
     CacheModule.register({
-      ttl: 15_000,
+      ttl: 30_000,
     }),
   ],
   controllers: [AdminController],
