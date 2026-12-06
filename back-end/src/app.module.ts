@@ -21,7 +21,7 @@ import { AdminModule } from './admin/admin.module';
     password: process.env.DB_PASSWORD || 'rootpassword',
     database: process.env.DB_NAME || 'organizador_financeiro',
     autoLoadEntities: true,
-    synchronize: true,
+    synchronize: false,
     }),
     AuthModule,
     AccountsModule,
