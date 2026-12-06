@@ -2,6 +2,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { GoalsService } from '../goals/goals.service';
 import { ContaFinanceira } from './account.entity';
 import { CreateAccountDto } from './dto/create-account.dto';
 import { UpdateAccountDto } from './dto/update-account.dto';
@@ -12,6 +13,7 @@ export class AccountsService {
   constructor(
     @InjectRepository(ContaFinanceira)
     private readonly accountsRepository: Repository<ContaFinanceira>,
+    private readonly goalsService: GoalsService,
   ) {}
 
   async create(userId: number, dto: CreateAccountDto) {
@@ -81,7 +83,28 @@ export class AccountsService {
       throw new NotFoundException('Conta não encontrada.');
     }
 
-    await this.accountsRepository.remove(account);
+    // As movimentações da conta saem junto com ela (ON DELETE CASCADE). Se
+    // havia despesas, as metas das categorias envolvidas precisam ser refeitas
+    // na mesma transação.
+    await this.accountsRepository.manager.transaction(async (manager) => {
+      const expenseCategories: Array<{ id_categoria: number }> =
+        await manager.query(
+          `SELECT DISTINCT id_categoria
+           FROM movimentacao
+           WHERE id_conta_financeira = $1
+             AND id_usuario = $2
+             AND tipo = 'DESPESA'`,
+          [accountId, userId],
+        );
+
+      await manager.remove(account);
+
+      await this.goalsService.recalculateByCategories(
+        manager,
+        userId,
+        expenseCategories.map((row) => row.id_categoria),
+      );
+    });
 
     return { message: 'Conta removida com sucesso.' };
   }
