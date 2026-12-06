@@ -112,14 +112,16 @@ function ReceiptLink({ receipt }: { receipt: TransactionReceipt | null }) {
   return (
     <button
       type="button"
-      onClick={() => {
-        openReceipt(receipt).catch((error) => {
+      onClick={async () => {
+        try {
+          await openReceipt(receipt);
+        } catch (error) {
           window.alert(
             error instanceof Error
               ? error.message
               : "Não foi possível abrir o comprovante.",
           );
-        });
+        }
       }}
       title="Abrir comprovante"
       className="inline-flex items-center gap-1.5 rounded-md text-xs font-semibold text-[#4F26E9] transition hover:text-[#411DCB] hover:underline"
@@ -130,6 +132,7 @@ function ReceiptLink({ receipt }: { receipt: TransactionReceipt | null }) {
     </button>
   );
 }
+
 
 const actionButtonClasses =
   "flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-slate-400 transition focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:outline-none";
@@ -317,11 +320,10 @@ function TransactionsTable({
                       <td className="px-5 py-4">
                         <div className="flex min-w-0 items-center gap-3">
                           <span
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                              isIncome
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${isIncome
                                 ? "bg-emerald-50 text-emerald-600"
                                 : "bg-rose-50 text-rose-600"
-                            }`}
+                              }`}
                           >
                             {isIncome ? (
                               <ArrowDownLeft
@@ -352,9 +354,8 @@ function TransactionsTable({
                       </td>
 
                       <td
-                        className={`px-4 py-4 text-right text-sm font-bold whitespace-nowrap ${
-                          isIncome ? "text-emerald-600" : "text-rose-600"
-                        }`}
+                        className={`px-4 py-4 text-right text-sm font-bold whitespace-nowrap ${isIncome ? "text-emerald-600" : "text-rose-600"
+                          }`}
                       >
                         {isIncome ? "+" : "-"} {formatCurrency(transaction.amount)}
                       </td>
@@ -394,11 +395,10 @@ function TransactionsTable({
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-3">
                       <span
-                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                          isIncome
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${isIncome
                             ? "bg-emerald-50 text-emerald-600"
                             : "bg-rose-50 text-rose-600"
-                        }`}
+                          }`}
                       >
                         {isIncome ? (
                           <ArrowDownLeft size={16} aria-hidden="true" />
@@ -418,9 +418,8 @@ function TransactionsTable({
                     </div>
 
                     <span
-                      className={`shrink-0 text-sm font-bold whitespace-nowrap ${
-                        isIncome ? "text-emerald-600" : "text-rose-600"
-                      }`}
+                      className={`shrink-0 text-sm font-bold whitespace-nowrap ${isIncome ? "text-emerald-600" : "text-rose-600"
+                        }`}
                     >
                       {isIncome ? "+" : "-"} {formatCurrency(transaction.amount)}
                     </span>
@@ -485,11 +484,10 @@ function TransactionsTable({
                   onClick={() => onPageChange(item)}
                   aria-label={`Ir para a página ${item}`}
                   aria-current={item === currentPage ? "page" : undefined}
-                  className={`flex h-8 min-w-8 items-center justify-center rounded-md border px-2 text-xs font-semibold transition ${
-                    item === currentPage
+                  className={`flex h-8 min-w-8 items-center justify-center rounded-md border px-2 text-xs font-semibold transition ${item === currentPage
                       ? "border-[#4F26E9] bg-[#4F26E9] text-white"
                       : "border-slate-200 bg-white text-slate-600 hover:border-[#4F26E9] hover:text-[#4F26E9]"
-                  }`}
+                    }`}
                 >
                   {item}
                 </button>
