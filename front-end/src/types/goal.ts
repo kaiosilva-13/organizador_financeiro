@@ -3,13 +3,11 @@ import type { TransactionCategory } from "./transaction";
 /**
  * Modelos da seção de Metas Financeiras.
  *
- * `spentAmount` representa o campo `valorJaGasto` que será devolvido pela API.
- * As datas trafegam como `YYYY-MM-DD` para não sofrerem deslocamento de fuso
- * horário entre o navegador e o banco de dados.
- *
- * TODO [BACKEND]: Expor GET /api/goals retornando as metas do usuário já com
- * `valorJaGasto` calculado pela soma das despesas da categoria entre
- * `dataInicio` e `dataFim`.
+ * `spentAmount` representa o campo `valor_gasto` (valor já gasto) devolvido por
+ * `GET /api/goals`: a soma das despesas da categoria entre `startDate` e
+ * `endDate`, calculada e mantida pelo servidor. As datas trafegam como
+ * `YYYY-MM-DD` para não sofrerem deslocamento de fuso horário entre o
+ * navegador e o banco de dados.
  */
 export type FinancialGoal = {
   id: string;

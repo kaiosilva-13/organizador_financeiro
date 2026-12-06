@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { ContaFinanceira } from '../accounts/account.entity';
 import { Categoria } from '../categories/category.entity';
+import { GoalsService } from '../goals/goals.service';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
@@ -18,6 +19,8 @@ import {
 import { Movimentacao } from './transaction.entity';
 
 const TYPE_TO_DB = { income: 'RECEITA', expense: 'DESPESA' } as const;
+
+const EXPENSE_DB_TYPE = TYPE_TO_DB.expense;
 
 const INSUFFICIENT_BALANCE_MESSAGE =
   'Saldo insuficiente na conta para realizar esta movimentação.';
@@ -76,6 +79,7 @@ export class TransactionsService {
     @InjectRepository(Categoria)
     private readonly categoriesRepository: Repository<Categoria>,
     private readonly dataSource: DataSource,
+    private readonly goalsService: GoalsService,
   ) {}
 
   /** Lê o arquivo do comprovante direto do banco (apenas do próprio usuário). */
@@ -208,6 +212,13 @@ export class TransactionsService {
         }),
       );
 
+      // Nova despesa: atualiza o valor gasto das metas dessa categoria.
+      if (TYPE_TO_DB[dto.type] === EXPENSE_DB_TYPE) {
+        await this.goalsService.recalculateByCategories(manager, userId, [
+          dto.categoryId,
+        ]);
+      }
+
       return manager.findOneOrFail(Movimentacao, { where: { id } });
     });
 
@@ -240,6 +251,10 @@ export class TransactionsService {
         }
 
         const previousEffect = signedCents(existing.tipo, existing.valor);
+        // Categoria e tipo antes da edição: se a despesa mudou de categoria ou
+        // deixou de ser despesa, as metas antigas também precisam ser refeitas.
+        const previousCategoryId = existing.idCategoria;
+        const previousType = existing.tipo;
 
         if (dto.title !== undefined) {
           existing.titulo = dto.title;
@@ -286,6 +301,22 @@ export class TransactionsService {
 
         await manager.save(existing);
 
+        const affectedCategoryIds: number[] = [];
+
+        if (previousType === EXPENSE_DB_TYPE) {
+          affectedCategoryIds.push(previousCategoryId);
+        }
+
+        if (existing.tipo === EXPENSE_DB_TYPE) {
+          affectedCategoryIds.push(existing.idCategoria);
+        }
+
+        await this.goalsService.recalculateByCategories(
+          manager,
+          userId,
+          affectedCategoryIds,
+        );
+
         return manager.findOneOrFail(Movimentacao, { where: { id } });
       },
     );
@@ -314,8 +345,18 @@ export class TransactionsService {
         'Não é possível excluir esta movimentação porque o saldo da conta ficaria negativo.',
       );
 
+      const removedCategoryId = existing.idCategoria;
+      const wasExpense = existing.tipo === EXPENSE_DB_TYPE;
+
       // O comprovante fica na própria linha, então sai junto com a movimentação.
       await manager.remove(existing);
+
+      // Despesa excluída: o valor gasto das metas da categoria diminui.
+      if (wasExpense) {
+        await this.goalsService.recalculateByCategories(manager, userId, [
+          removedCategoryId,
+        ]);
+      }
     });
 
     return { message: 'Movimentação removida com sucesso.' };

@@ -19,7 +19,8 @@ type EditGoalModalProps = {
  * Edição de meta financeira.
  *
  * O formulário é o mesmo do cadastro, porém inicia preenchido com a meta
- * selecionada e reutiliza as categorias carregadas pela página.
+ * selecionada e reutiliza as categorias carregadas pela página. A persistência
+ * (`PUT /api/goals/:id`) é feita por `onSubmit`, definido pela página.
  */
 function EditGoalModal({
   isOpen,
@@ -29,7 +30,6 @@ function EditGoalModal({
   onSubmit,
   getSpentPreview,
 }: EditGoalModalProps) {
-  // TODO [BACKEND]: Conectar endpoint PUT /api/goals/:id (ou PATCH) para atualizar título, valor máximo, categoria e datas de vigência da meta no banco de dados.
   if (!isOpen || !goal) {
     return null;
   }
