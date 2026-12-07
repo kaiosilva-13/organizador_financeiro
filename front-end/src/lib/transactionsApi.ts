@@ -17,7 +17,7 @@ import { parseFilterAmount } from "./transactions";
  * - `POST /transactions` e `PUT /transactions/:id`
  * - `DELETE /transactions/:id`
  * - `GET /categories` e `POST /categories`
- * - `GET /transactions/:id/receipt` (comprovante salvo no banco de dados)
+ * - comprovantes armazenados no Supabase Storage com URL pública em `receipt.url`
  */
 
 export type TransactionsPageResult = {
@@ -201,7 +201,9 @@ function buildTransactionFormData(
     // Alguns navegadores deixam o `type` vazio; o servidor confere o MIME type.
     formData.append(
       "receipt",
-      file.type || !mimeType ? file : new File([file], file.name, { type: mimeType }),
+      file.type || !mimeType
+        ? file
+        : new File([file], file.name, { type: mimeType }),
       file.name,
     );
   }
@@ -236,48 +238,12 @@ export async function deleteTransaction(transactionId: string): Promise<void> {
 }
 
 /**
- * Abre o comprovante em uma nova aba. O arquivo fica no banco e a rota exige o
- * token JWT, então ele é baixado com `Authorization` e aberto como blob (um
- * link simples não enviaria o token).
+ * Abre a URL pública do comprovante no Supabase Storage em uma nova aba.
  */
-export async function openReceipt(receipt: TransactionReceipt): Promise<void> {
-  const token = localStorage.getItem("access_token");
-
-  if (!token) {
-    window.location.replace("/login");
-    throw new Error("Sessão expirada. Faça login novamente.");
+export function openReceipt(receipt: TransactionReceipt): void {
+  if (!receipt.url) {
+    throw new Error("Comprovante indisponível.");
   }
 
-  // A aba é aberta já no clique para não ser bloqueada como pop-up.
-  const receiptWindow = window.open("", "_blank");
-
-  try {
-    const response = await fetch(`${API_URL}${receipt.url}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    if (response.status === 401) {
-      localStorage.removeItem("access_token");
-      window.location.replace("/login");
-      throw new Error("Sessão expirada. Faça login novamente.");
-    }
-
-    if (!response.ok) {
-      throw new Error("Não foi possível abrir o comprovante.");
-    }
-
-    const blobUrl = URL.createObjectURL(await response.blob());
-
-    if (receiptWindow) {
-      receiptWindow.location.href = blobUrl;
-    } else {
-      window.location.href = blobUrl;
-    }
-
-    // Libera a memória depois que a aba já carregou o arquivo.
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-  } catch (error) {
-    receiptWindow?.close();
-    throw error;
-  }
+  window.open(receipt.url, "_blank", "noopener,noreferrer");
 }

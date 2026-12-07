@@ -101,15 +101,6 @@ function Login() {
           }
         />
 
-        <div className="-mt-1 text-right">
-          <Link
-            to="/esqueci-senha"
-            className="text-sm font-semibold text-[#4F26E9] underline transition hover:text-[#411DCB]"
-          >
-            Esqueci minha senha
-          </Link>
-        </div>
-
         <Button type="submit" className="mt-2">
           Entrar
           <ArrowRight size={18} />
