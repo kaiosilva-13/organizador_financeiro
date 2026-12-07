@@ -7,6 +7,7 @@ import { Movimentacao } from '../transactions/transaction.entity';
 import { ControleCompra } from './purchase.entity';
 import { PurchasesController } from './purchases.controller';
 import { PurchasesService } from './purchases.service';
+import { StorageModule } from 'src/storage/storage.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { PurchasesService } from './purchases.service';
       Categoria,
     ]),
     GoalsModule,
+    StorageModule,
   ],
   controllers: [PurchasesController],
   providers: [PurchasesService],

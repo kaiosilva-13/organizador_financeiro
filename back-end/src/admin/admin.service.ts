@@ -1,17 +1,59 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import { DataSource } from 'typeorm';
 import { isAdminEmail } from '../auth/admin.util';
 
+const CACHE_TTL_MS = 30_000;
+const METRICS_CACHE_KEY = 'admin:metrics';
+
+type UsersPageResponse = {
+  items: Array<{
+    id: number;
+    name: string;
+    email: string;
+    createdAt: Date | string | null;
+  }>;
+  total: number;
+  page: number;
+  totalPages: number;
+};
+
+type AdminMetricsResponse = {
+  users: number;
+  accounts: number;
+  transactions: number;
+  fixedExpenses: number;
+};
+
 @Injectable()
 export class AdminService {
-  constructor(private readonly dataSource: DataSource) {}
+  private readonly userListCacheKeys = new Set<string>();
 
-  /** GET /api/admin/users — lista paginada de usuários cadastrados. */
-  async listUsers(page: number, limit: number) {
+  constructor(
+    private readonly dataSource: DataSource,
+    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
+  ) {}
+
+  private getUsersCacheKey(page: number, limit: number): string {
+    return `admin:users:page:${page}:limit:${limit}`;
+  }
+
+  private async invalidateAdminReadCaches(): Promise<void> {
+    const keysToDelete = [METRICS_CACHE_KEY, ...this.userListCacheKeys];
+    this.userListCacheKeys.clear();
+
+    await Promise.all(keysToDelete.map((key) => this.cacheManager.del(key)));
+  }
+
+  async listUsers(page: number, limit: number): Promise<UsersPageResponse> {
+    const cacheKey = this.getUsersCacheKey(page, limit);
+    const cached = await this.cacheManager.get<UsersPageResponse>(cacheKey);
+
+    if (cached) {
+      return cached;
+    }
+
     const [{ total }] = await this.dataSource.query(
       'SELECT COUNT(u.id) AS total FROM usuario u',
     );
@@ -35,16 +77,28 @@ export class AdminService {
       [limit, (page - 1) * limit],
     );
 
-    return {
+    const response: UsersPageResponse = {
       items: rows,
       total: totalUsers,
       page,
       totalPages,
     };
+
+    this.userListCacheKeys.add(cacheKey);
+    await this.cacheManager.set(cacheKey, response, CACHE_TTL_MS);
+
+    return response;
   }
 
-  /** GET /api/admin/metrics — contagens reais do banco (relatório do sistema). */
-  async getMetrics() {
+  async getMetrics(): Promise<AdminMetricsResponse> {
+    const cached = await this.cacheManager.get<AdminMetricsResponse>(
+      METRICS_CACHE_KEY,
+    );
+
+    if (cached) {
+      return cached;
+    }
+
     const [users, transactions, accounts, fixedExpenses] = await Promise.all([
       this.dataSource.query('SELECT COUNT(u.id) AS total FROM usuario u'),
       this.dataSource.query('SELECT COUNT(m.id) AS total FROM movimentacao m'),
@@ -54,24 +108,28 @@ export class AdminService {
       this.dataSource.query('SELECT COUNT(gf.id) AS total FROM gasto_fixo gf'),
     ]);
 
-    return {
+    const response: AdminMetricsResponse = {
       users: Number(users[0].total),
       accounts: Number(accounts[0].total),
       transactions: Number(transactions[0].total),
       fixedExpenses: Number(fixedExpenses[0].total),
     };
+
+    await this.cacheManager.set(METRICS_CACHE_KEY, response, CACHE_TTL_MS);
+
+    return response;
   }
 
-  /**
-   * DELETE /api/admin/users/:id — exclusão em cascata.
-   *
-   * Tudo que pertence ao usuário é apagado numa única transação (ou apaga
-   * tudo, ou não apaga nada). A ordem respeita as chaves estrangeiras:
-   * movimentações → gastos fixos → contas financeiras → categorias próprias
-   * → usuário. As FKs com ON DELETE CASCADE do banco continuam como rede de
-   * segurança para qualquer outra tabela ligada ao usuário.
-   */
   async deleteUser(userId: number) {
+    const cacheKey = `admin:delete-user:${userId}`;
+    const cachedResult = await this.cacheManager.get<{ message: string }>(
+      cacheKey,
+    );
+
+    if (cachedResult) {
+      return cachedResult;
+    }
+
     await this.dataSource.transaction(async (manager) => {
       const found: Array<{ id: number; email: string }> = await manager.query(
         'SELECT id, email FROM usuario WHERE id = $1',
@@ -104,6 +162,14 @@ export class AdminService {
       await manager.query('DELETE FROM usuario WHERE id = $1', [userId]);
     });
 
-    return { message: 'Usuário e todos os dados vinculados foram excluídos.' };
+    await this.invalidateAdminReadCaches();
+
+    const result = {
+      message: 'Usuário e todos os dados vinculados foram excluídos.',
+    };
+
+    await this.cacheManager.set(cacheKey, result, CACHE_TTL_MS);
+
+    return result;
   }
 }

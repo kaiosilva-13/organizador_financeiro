@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { ContaFinanceira } from '../accounts/account.entity';
 import { Categoria } from '../categories/category.entity';
+import { StorageService } from '../storage/storage.service';
 import {
   UploadedReceiptFile,
   validateReceiptFile,
@@ -21,14 +22,12 @@ import { UpdateFixedExpenseDto } from './dto/update-fixed-expense.dto';
 import { UpdateFixedExpenseStatusDto } from './dto/update-fixed-expense-status.dto';
 import { GastoFixo } from './fixed-expense.entity';
 
-/** Categoria padrão do sistema usada em todo pagamento de gasto fixo. */
 const FIXED_EXPENSE_CATEGORY = 'Gastos Fixos';
 const FIXED_EXPENSE_CATEGORY_COLOR = '#030862';
 
 const INSUFFICIENT_BALANCE_MESSAGE =
   'Saldo insuficiente na conta para realizar este pagamento.';
 
-/** Linha devolvida pelo JOIN de pagamentos (movimentacao + conta + categoria). */
 interface PaymentRow {
   id_movimentacao: number;
   titulo: string;
@@ -36,10 +35,9 @@ interface PaymentRow {
   valor_pago: string;
   id_conta_financeira: number;
   conta_financeira: string;
-  tem_comprovante: boolean;
+  comprovante_ref: string | null;
 }
 
-/** Qualquer coisa que execute SQL: `DataSource` ou o `manager` de uma transação. */
 interface QueryRunner {
   query(sql: string, parameters?: unknown[]): Promise<any>;
 }
@@ -65,14 +63,12 @@ function assertValidDate(date: string | undefined) {
   }
 }
 
-/** Data de hoje (`YYYY-MM-DD`) no fuso de São Paulo, independente do servidor. */
 function todayInBrazil(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
   }).format(new Date());
 }
 
-/** Primeiro e último dia do mês da data informada (`YYYY-MM-DD`). */
 function monthBounds(date: string): { first: string; last: string } {
   const [year, month] = date.split('-').map(Number);
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -90,6 +86,7 @@ export class FixedExpensesService {
     @InjectRepository(GastoFixo)
     private readonly fixedExpensesRepository: Repository<GastoFixo>,
     private readonly dataSource: DataSource,
+    private readonly storageService: StorageService,
     private readonly goalsService: GoalsService,
   ) {}
 
@@ -113,8 +110,10 @@ export class FixedExpensesService {
       paymentsByTitle.set(row.titulo, list);
     }
 
-    return expenses.map((expense) =>
-      this.toResponse(expense, paymentsByTitle.get(expense.titulo) ?? []),
+    return Promise.all(
+      expenses.map((expense) =>
+        this.toResponse(expense, paymentsByTitle.get(expense.titulo) ?? []),
+      ),
     );
   }
 
@@ -151,9 +150,6 @@ export class FixedExpensesService {
         if (dto.title !== undefined && dto.title !== existing.titulo) {
           await this.assertTitleAvailable(manager, userId, dto.title, id);
 
-          // O histórico é encontrado pelo título (JOIN com movimentações).
-          // Ao renomear, os pagamentos antigos acompanham o novo título para
-          // não se perderem do histórico do gasto fixo.
           await manager.query(
             `UPDATE movimentacao AS m
                 SET titulo = $1
@@ -189,10 +185,6 @@ export class FixedExpensesService {
     );
   }
 
-  /**
-   * Desativação: não apaga nada, apenas troca o valor booleano `status_ativo`.
-   * O histórico de pagamentos continua intacto.
-   */
   async updateStatus(
     userId: number,
     id: number,
@@ -214,10 +206,6 @@ export class FixedExpensesService {
     );
   }
 
-  /**
-   * Exclusão: remove o gasto fixo. As movimentações dos pagamentos já feitos
-   * continuam em `movimentacao` (o histórico financeiro nunca é apagado).
-   */
   async remove(userId: number, id: number) {
     const existing = await this.findOwnedOrFail(
       this.fixedExpensesRepository.manager,
@@ -233,11 +221,6 @@ export class FixedExpensesService {
     };
   }
 
-  /**
-   * Registra o pagamento do mês. Tudo acontece na mesma transação SQL:
-   * debita a conta e cria a movimentação de despesa (título do gasto fixo +
-   * categoria "Gastos Fixos"), com o comprovante opcional.
-   */
   async registerPayment(
     userId: number,
     id: number,
@@ -249,84 +232,99 @@ export class FixedExpensesService {
     assertValidDate(paymentDate);
 
     const receipt = file ? validateReceiptFile(file) : null;
+    const comprovantePath = receipt
+      ? await this.storageService.uploadComprovante(receipt, userId)
+      : null;
 
-    return this.dataSource.transaction(async (manager) => {
-      // Trava o gasto fixo: dois cliques simultâneos não geram dois pagamentos.
-      const expense = await this.findOwnedOrFail(manager, userId, id, true);
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const expense = await this.findOwnedOrFail(manager, userId, id, true);
 
-      if (!expense.statusAtivo) {
-        throw new BadRequestException(
-          'Reative o gasto fixo antes de registrar um novo pagamento.',
+        if (!expense.statusAtivo) {
+          throw new BadRequestException(
+            'Reative o gasto fixo antes de registrar um novo pagamento.',
+          );
+        }
+
+        const { first, last } = monthBounds(paymentDate);
+        const alreadyPaid = await this.queryPayments(
+          manager,
+          userId,
+          [expense.titulo],
+          first,
+          last,
         );
-      }
 
-      const { first, last } = monthBounds(paymentDate);
-      const alreadyPaid = await this.queryPayments(
-        manager,
-        userId,
-        [expense.titulo],
-        first,
-        last,
-      );
+        if (alreadyPaid.length > 0) {
+          throw new BadRequestException(
+            'Este gasto fixo já foi pago no mês informado.',
+          );
+        }
 
-      if (alreadyPaid.length > 0) {
-        throw new BadRequestException(
-          'Este gasto fixo já foi pago no mês informado.',
+        const category = await this.resolveFixedExpenseCategory(
+          manager,
+          userId,
         );
-      }
+        const amount = Number(expense.valorEstimado);
 
-      const category = await this.resolveFixedExpenseCategory(manager, userId);
-      const amount = Number(expense.valorEstimado);
+        await this.applyBalanceDelta(
+          manager,
+          userId,
+          dto.accountId,
+          -toCents(amount),
+        );
 
-      await this.applyBalanceDelta(
-        manager,
-        userId,
-        dto.accountId,
-        -toCents(amount),
-      );
+        const { id: transactionId } = await manager.save(
+          manager.create(Movimentacao, {
+            idUsuario: userId,
+            idContaFinanceira: dto.accountId,
+            idCategoria: category.id,
+            titulo: expense.titulo,
+            valor: amount.toFixed(2),
+            tipo: 'DESPESA',
+            dataTransacao: paymentDate,
+            comprovanteUrl: comprovantePath,
+            comprovanteDados: comprovantePath,
+          }),
+        );
 
-      const { id: transactionId } = await manager.save(
-        manager.create(Movimentacao, {
-          idUsuario: userId,
-          idContaFinanceira: dto.accountId,
-          idCategoria: category.id,
-          titulo: expense.titulo,
-          valor: amount.toFixed(2),
-          tipo: 'DESPESA',
-          dataTransacao: paymentDate,
-          comprovanteDados: receipt?.dados ?? null,
-        }),
-      );
+        await this.goalsService.recalculateByCategories(manager, userId, [
+          category.id,
+        ]);
 
-      // O pagamento é uma despesa da categoria "Gastos Fixos": atualiza as
-      // metas dessa categoria na mesma transação.
-      await this.goalsService.recalculateByCategories(manager, userId, [
-        category.id,
-      ]);
+        const account = await manager.findOneOrFail(ContaFinanceira, {
+          where: { id: dto.accountId },
+        });
 
-      const account = await manager.findOneOrFail(ContaFinanceira, {
-        where: { id: dto.accountId },
+        const signedUrl = comprovantePath
+          ? await this.storageService.createSignedUrl(comprovantePath, 120)
+          : null;
+
+        return {
+          payment: {
+            id: String(transactionId),
+            transactionId: String(transactionId),
+            paidAt: paymentDate,
+            amount,
+            accountId: String(account.id),
+            accountName: account.nomeConta,
+            receiptName: receipt ? 'Comprovante' : null,
+            receipt: signedUrl ? { url: signedUrl } : null,
+          },
+          accountBalance: Number(account.saldoAtual),
+        };
       });
+    } catch (error) {
+      if (comprovantePath) {
+        await this.storageService
+          .removeComprovanteByUrl(comprovantePath)
+          .catch(() => {});
+      }
 
-      return {
-        payment: {
-          id: String(transactionId),
-          transactionId: String(transactionId),
-          paidAt: paymentDate,
-          amount,
-          accountId: String(account.id),
-          accountName: account.nomeConta,
-          receiptName: receipt ? 'Comprovante' : null,
-          receipt: receipt
-            ? { url: `/transactions/${transactionId}/receipt` }
-            : null,
-        },
-        accountBalance: Number(account.saldoAtual),
-      };
-    });
+      throw error;
+    }
   }
 
-  /** Histórico de pagamentos de um gasto fixo, filtrado por data no banco. */
   async findPayments(
     userId: number,
     id: number,
@@ -355,26 +353,9 @@ export class FixedExpensesService {
       query.endDate,
     );
 
-    return rows.map((row) => this.toPayment(row));
+    return Promise.all(rows.map((row) => this.toPayment(row)));
   }
 
-  /**
-   * Consulta de pagamentos: JOIN de `movimentacao` com `conta_financeira` e
-   * `categoria`, filtrando pelo título do gasto fixo e pela categoria
-   * "Gastos Fixos":
-   *
-   *   select m.data_transacao as Data_pagamento,
-   *          m.valor as Valor_pago,
-   *          cf.nome_conta as conta_financeira
-   *   from movimentacao m
-   *   inner join conta_financeira cf on m.id_conta_financeira = cf.id
-   *   inner join categoria cat on m.id_categoria = cat.id
-   *   where m.titulo = 'Conta de luz'
-   *     and cat.nome = 'Gastos Fixos';
-   *
-   * Além disso, filtra por `m.id_usuario` (isolamento entre usuários) e,
-   * opcionalmente, pelo período (`startDate`/`endDate`).
-   */
   private async queryPayments(
     runner: QueryRunner,
     userId: number,
@@ -410,7 +391,7 @@ export class FixedExpensesService {
               m.valor AS valor_pago,
               cf.id AS id_conta_financeira,
               cf.nome_conta AS conta_financeira,
-              (m.comprovante_dados IS NOT NULL) AS tem_comprovante
+              m.comprovante_url AS comprovante_ref
          FROM movimentacao m
         INNER JOIN conta_financeira cf ON m.id_conta_financeira = cf.id
         INNER JOIN categoria cat ON m.id_categoria = cat.id
@@ -438,10 +419,6 @@ export class FixedExpensesService {
     return expense;
   }
 
-  /**
-   * Como o histórico é localizado pelo título, não podem existir dois gastos
-   * fixos com o mesmo título para o mesmo usuário (sem diferenciar maiúsculas).
-   */
   private async assertTitleAvailable(
     runner: QueryRunner,
     userId: number,
@@ -472,7 +449,6 @@ export class FixedExpensesService {
     }
   }
 
-  /** Categoria padrão "Gastos Fixos" (cria só se ainda não existir). */
   private async resolveFixedExpenseCategory(
     manager: EntityManager,
     userId: number,
@@ -500,14 +476,6 @@ export class FixedExpensesService {
     );
   }
 
-  /**
-   * Mesmo cálculo de saldo das movimentações: atômico, na mesma transação.
-   *
-   * Regra de negócio: o saldo nunca pode ficar negativo. A condição
-   * `saldo_atual + delta >= 0` no próprio `UPDATE` bloqueia o pagamento quando
-   * o saldo é insuficiente (inclusive com requisições simultâneas) e a
-   * exceção desfaz a transação inteira: nada é debitado nem registrado.
-   */
   private async applyBalanceDelta(
     manager: EntityManager,
     userId: number,
@@ -542,26 +510,25 @@ export class FixedExpensesService {
     throw new BadRequestException(INSUFFICIENT_BALANCE_MESSAGE);
   }
 
-  private toPayment(row: PaymentRow) {
-    const hasReceipt = Boolean(row.tem_comprovante);
+  private async toPayment(row: PaymentRow) {
+    const hasReceipt = Boolean(row.comprovante_ref);
+    const signedUrl = hasReceipt
+      ? await this.storageService.createSignedUrl(row.comprovante_ref!, 120)
+      : null;
 
     return {
       id: String(row.id_movimentacao),
       transactionId: String(row.id_movimentacao),
-      // `YYYY-MM-DD`, para não deslocar a data por fuso horário.
       paidAt: row.data_pagamento,
       amount: Number(row.valor_pago),
       accountId: String(row.id_conta_financeira),
       accountName: row.conta_financeira,
       receiptName: hasReceipt ? 'Comprovante' : null,
-      // O arquivo é baixado em `GET /transactions/:id/receipt` (com o token).
-      receipt: hasReceipt
-        ? { url: `/transactions/${row.id_movimentacao}/receipt` }
-        : null,
+      receipt: signedUrl ? { url: signedUrl } : null,
     };
   }
 
-  private toResponse(expense: GastoFixo, payments: PaymentRow[]) {
+  private async toResponse(expense: GastoFixo, payments: PaymentRow[]) {
     return {
       id: String(expense.id),
       title: expense.titulo,
@@ -569,9 +536,8 @@ export class FixedExpensesService {
       dueDay: expense.diaVencimento,
       isActive: expense.statusAtivo,
       category: FIXED_EXPENSE_CATEGORY,
-      // A tabela existente não tem coluna de data de criação.
       createdAt: null,
-      payments: payments.map((row) => this.toPayment(row)),
+      payments: await Promise.all(payments.map((row) => this.toPayment(row))),
     };
   }
 }
