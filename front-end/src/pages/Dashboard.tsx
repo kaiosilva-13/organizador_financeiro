@@ -1,12 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
-  CalendarDays,
-  FileText,
   Plus,
   Scale,
-  Tag,
-  Target,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -14,14 +10,15 @@ import {
 
 import DashboardNavbar from "../components/dashboard/DashboardNavbar";
 import AccountCard from "../components/dashboard/AccountCard";
-import DashboardCard from "../components/dashboard/DashboardCard";
-import EmptyStateCard from "../components/dashboard/EmptyStateCard";
 import SummaryCard from "../components/dashboard/SummaryCard";
+import ExpensesByCategoryChart from "../components/dashboard/charts/ExpensesByCategoryChart";
+import MonthlyCashflowChart from "../components/dashboard/charts/MonthlyCashflowChart";
 import AccountModal from "../components/modals/AccountModal";
 import DashboardSkeleton, {
   DashboardGreetingSkeleton,
 } from "../components/ui/DashboardSkeleton";
 import { useAuthenticatedUser } from "../hooks/useAuthenticatedUser";
+import { useDashboardCharts } from "../hooks/useDashboardCharts";
 import { API_URL } from '../services/api';
 import {
   cacheAccounts,
@@ -29,53 +26,35 @@ import {
   shouldWaitForAccounts,
 } from "../lib/accountsCache";
 import { fetchDashboardSummary } from "../lib/dashboardApi";
+import { getCurrentMonthKey } from "../lib/dashboardCharts";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import type { Account, NewAccountInput } from "../types/account";
 import type { DashboardSummary } from "../types/dashboard";
 
-export type TransactionType = "income" | "expense";
-
-export type Transaction = {
-  id: string;
-  description: string;
-  amount: number;
-  type: TransactionType;
-  category: string;
-  date: string;
-};
-
-export type CategorySummary = {
-  name: string;
-  amount: number;
-};
-
-export type Purchase = {
-  id: string;
-  name: string;
-  total: number;
-  installments: number;
-  paidInstallments: number;
-};
-
-export type Goal = {
-  id: string;
-  title: string;
-  target: number;
-  saved: number;
-};
-
 function Dashboard() {
   const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
   const [activeNav, setActiveNav] = useState("overview");
-  const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(() =>
     shouldWaitForAccounts(),
   );
 
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [categories] = useState<CategorySummary[]>([]);
-  const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
+  /**
+   * Mês consultado no gráfico "Gastos por categoria".
+   *
+   * Os gráficos são consolidados de TODAS as contas do usuário, por isso não
+   * dependem da conta ativa. O carregamento e os estados de cada gráfico ficam
+   * em `useDashboardCharts`; o contrato dos endpoints está documentado em
+   * `lib/dashboardApi.ts`.
+   */
+  const [selectedMonth, setSelectedMonth] = useState(() =>
+    getCurrentMonthKey(),
+  );
+  const {
+    expenses: expensesChart,
+    cashflow: cashflowChart,
+    refreshExpenses,
+    refreshCashflow,
+  } = useDashboardCharts(selectedMonth);
 
   /**
    * Resumo dos indicadores de receitas, despesas e resultado do mês.
@@ -157,51 +136,6 @@ function Dashboard() {
     };
   }, []);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadDashboard() {
-      setIsLoadingDashboard(true);
-
-      try {
-        const token = localStorage.getItem("access_token");
-
-        // Este endpoint alimenta as listas da Visão Geral (movimentações
-        // recentes, compras e metas). O resumo dos cards usa
-        // GET /dashboard/summary (ver efeito abaixo).
-        const response = await fetch(`${API_URL}/dashboard/overview`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
-
-        if (!response.ok) {
-          return;
-        }
-
-        const data = await response.json();
-
-        if (!isMounted) {
-          return;
-        }
-
-        setTransactions(data.transactions ?? []);
-        setPurchases(data.purchases ?? []);
-        setGoals(data.goals ?? []);
-      } catch {
-        setTransactions([]);
-      } finally {
-        if (isMounted) {
-          setIsLoadingDashboard(false);
-        }
-      }
-    }
-
-    loadDashboard();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
   const activeAccount = accounts[activeAccountIndex] ?? accounts[0] ?? null;
   const activeAccountId = activeAccount?.id;
 
@@ -258,46 +192,19 @@ function Dashboard() {
       ? summaryState.data
       : null;
 
-  /**
-   * O card de saldo disponível continua usando a mesma regra já existente.
-   * Os demais indicadores vêm do resumo carregado via back-end.
-   */
-  const { balance } = useMemo(() => {
-    const totalIncome = transactions
-      .filter((item) => item.type === "income")
-      .reduce((sum, item) => sum + item.amount, 0);
-
-    const totalExpenses = transactions
-      .filter((item) => item.type === "expense")
-      .reduce((sum, item) => sum + item.amount, 0);
-
-    return {
-      balance: transactions.length > 0 ? totalIncome - totalExpenses : null,
-    };
-  }, [transactions]);
-
   // Receitas, despesas e resultado do mês vêm do back-end. Enquanto o
   // endpoint não estiver disponível, os cards permanecem sem valor.
   const income = summary?.income ?? null;
   const expenses = summary?.expenses ?? null;
   const monthResult = summary?.monthResult ?? null;
 
-  const hasAccounts = accounts.length > 0;
-
-  // Sem contas, não há dados financeiros para carregar na visão geral. Nesse
-  // caso, o layout real (com estados vazios) aparece imediatamente, sem
-  // esperar pela resposta de GET /dashboard/overview.
-  const isContentLoading =
-    isLoadingAccounts || (hasAccounts && isLoadingDashboard);
-
-  const hasPurchases = purchases.length > 0;
-  const hasCategories = categories.length > 0;
-  const hasTransactions = transactions.length > 0;
-  const hasGoals = goals.length > 0;
+  // Até `GET /accounts` responder, a visão geral inteira usa o skeleton para
+  // evitar layout shift. Os gráficos têm skeleton próprio e carregam em
+  // paralelo, mas só aparecem depois que a estrutura principal é montada.
+  const isContentLoading = isLoadingAccounts;
 
   // O saldo já vem calculado do servidor (GET /accounts).
-  const availableBalance =
-    transactions.length > 0 ? balance : (activeAccount?.balance ?? null);
+  const availableBalance = activeAccount?.balance ?? null;
 
   const handleOpenCreateAccountModal = useCallback(() => {
     setEditingAccount(null);
@@ -564,143 +471,37 @@ function Dashboard() {
               />
             </section>
 
-            <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-              <DashboardCard title="Controle de compras">
-                {hasPurchases ? (
-                  <ul className="mt-4 flex flex-col gap-3">
-                    {purchases.map((purchase) => (
-                      <li
-                        key={purchase.id}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
-                        <span className="font-medium text-slate-700">
-                          {purchase.name}
-                        </span>
+            {/*
+              Gráficos consolidados de TODAS as contas do usuário.
 
-                        <span className="text-slate-500">
-                          {purchase.paidInstallments}/{purchase.installments} parcelas
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <EmptyStateCard
-                    icon={CalendarDays}
-                    title="Cadastre e acompanhe suas compras"
-                    description="Registre compras parceladas e bens como carro ou casa para ver quanto já foi pago e quanto ainda falta."
-                  />
-                )}
-              </DashboardCard>
+              IMPORTANTE [BACKEND]: os endpoints abaixo ainda não existem no
+              NestJS. Os contratos completos, as consultas SQL sugeridas e os
+              índices recomendados estão documentados em
+              `src/lib/dashboardApi.ts`:
 
-              <DashboardCard title="Gastos por categoria">
-                {hasCategories ? (
-                  <ul className="mt-4 flex flex-col gap-3">
-                    {categories.map((category) => (
-                      <li
-                        key={category.name}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
-                        <span className="font-medium text-slate-700">
-                          {category.name}
-                        </span>
+              - GET /dashboard/charts/expenses-by-category?month=YYYY-MM
+              - GET /dashboard/charts/monthly-cashflow?months=12
 
-                        <span className="text-slate-500">
-                          {new Intl.NumberFormat("pt-BR", {
-                            style: "currency",
-                            currency: "BRL",
-                          }).format(category.amount)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <EmptyStateCard
-                    icon={Tag}
-                    title="Nenhuma despesa registrada"
-                    description="Quando você cadastrar despesas, verá aqui como seus gastos se distribuem por categoria."
-                  />
-                )}
-              </DashboardCard>
-            </section>
+              Nenhum dos dois recebe `accountId`: o `id_usuario` deve vir do
+              JWT. Os cards de saldo/receitas/despesas/resultado continuam
+              vinculados à conta selecionada.
+            */}
+            <section className="mt-6 grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
+              <ExpensesByCategoryChart
+                selectedMonth={selectedMonth}
+                onMonthChange={setSelectedMonth}
+                data={expensesChart.data}
+                isLoading={expensesChart.isLoading}
+                error={expensesChart.error}
+                onRetry={refreshExpenses}
+              />
 
-            <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-              <DashboardCard title="Movimentações recentes">
-                {hasTransactions ? (
-                  <ul className="mt-4 flex flex-col gap-3">
-                    {transactions.map((transaction) => (
-                      <li
-                        key={transaction.id}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
-                        <span className="font-medium text-slate-700">
-                          {transaction.description}
-                        </span>
-
-                        <span
-                          className={
-                            transaction.type === "income"
-                              ? "text-emerald-600"
-                              : "text-rose-600"
-                          }
-                        >
-                          {new Intl.NumberFormat("pt-BR", {
-                            style: "currency",
-                            currency: "BRL",
-                          }).format(transaction.amount)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <EmptyStateCard
-                    icon={FileText}
-                    title="Tudo pronto para o seu primeiro lançamento"
-                    description="Adicione suas receitas e despesas para começar a acompanhar sua vida financeira em tempo real."
-                    actionLabel="Adicionar lançamento"
-                    actionVariant="primary"
-                  />
-                )}
-              </DashboardCard>
-
-              <DashboardCard title="Metas financeiras">
-                {hasGoals ? (
-                  <ul className="mt-4 flex flex-col gap-3">
-                    {goals.map((goal) => (
-                      <li key={goal.id} className="flex flex-col gap-1.5 text-sm">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="font-medium text-slate-700">
-                            {goal.title}
-                          </span>
-
-                          <span className="text-slate-500">
-                            {Math.round((goal.saved / goal.target) * 100)}%
-                          </span>
-                        </div>
-
-                        <span className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                          <span
-                            className="block h-full rounded-full bg-[#4F26E9]"
-                            style={{
-                              width: `${Math.min(
-                                (goal.saved / goal.target) * 100,
-                                100,
-                              )}%`,
-                            }}
-                          />
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <EmptyStateCard
-                    icon={Target}
-                    title="Dê um destino aos seus planos"
-                    description="Crie metas financeiras e acompanhe o quanto falta para conquistar cada objetivo."
-                    actionLabel="Criar primeira meta"
-                    actionVariant="outline"
-                  />
-                )}
-              </DashboardCard>
+              <MonthlyCashflowChart
+                data={cashflowChart.data}
+                isLoading={cashflowChart.isLoading}
+                error={cashflowChart.error}
+                onRetry={refreshCashflow}
+              />
             </section>
           </>
         )}
