@@ -1,5 +1,6 @@
 import DashboardCard from "../dashboard/DashboardCard";
 import CardGridSkeleton from "./CardGridSkeleton";
+import ChartSkeleton from "./ChartSkeleton";
 import Skeleton from "./Skeleton";
 
 /** Saudação exibida enquanto o perfil e os dados iniciais são carregados. */
@@ -12,54 +13,11 @@ export function DashboardGreetingSkeleton() {
   );
 }
 
-type DashboardListCardSkeletonProps = {
-  title: string;
-  withProgress?: boolean;
-};
-
-function DashboardListCardSkeleton({
-  title,
-  withProgress = false,
-}: DashboardListCardSkeletonProps) {
-  return (
-    <DashboardCard title={title}>
-      <ul className="mt-4 flex flex-col gap-3">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <li
-            key={index}
-            className={
-              withProgress
-                ? "flex flex-col gap-1.5"
-                : "flex items-center justify-between gap-3"
-            }
-          >
-            {withProgress ? (
-              <>
-                <div className="flex items-center justify-between gap-3">
-                  <Skeleton className="h-4 w-32 max-w-[55%]" />
-                  <Skeleton className="h-4 w-10 shrink-0" />
-                </div>
-
-                <Skeleton className="h-1.5 w-full rounded-full" />
-              </>
-            ) : (
-              <>
-                <Skeleton className="h-4 w-36 max-w-[60%]" />
-                <Skeleton className="h-4 w-20 shrink-0" />
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-    </DashboardCard>
-  );
-}
-
 /**
  * Estrutura de carregamento da Visão Geral.
  *
- * Reproduz o card da conta, o grid de quatro resumos e os quatro cards
- * inferiores com a mesma geometria dos componentes reais.
+ * Reproduz o card da conta, o grid de quatro resumos e os dois gráficos com a
+ * mesma geometria dos componentes reais, evitando Cumulative Layout Shift.
  */
 function DashboardSkeleton() {
   return (
@@ -103,14 +61,31 @@ function DashboardSkeleton() {
         <CardGridSkeleton cards={4} />
       </section>
 
-      <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-        <DashboardListCardSkeleton title="Controle de compras" />
-        <DashboardListCardSkeleton title="Gastos por categoria" />
-      </section>
+      <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <DashboardCard
+          title="Gastos por categoria"
+          subtitle="Todas as contas • Consolidado por categoria"
+          action={
+            <div className="flex items-center gap-1.5" aria-hidden="true">
+              <Skeleton className="h-9 w-9" />
+              <Skeleton className="h-9 w-[112px]" />
+              <Skeleton className="h-9 w-9" />
+            </div>
+          }
+        >
+          <div className="mt-4">
+            <ChartSkeleton variant="bar" />
+          </div>
+        </DashboardCard>
 
-      <section className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-        <DashboardListCardSkeleton title="Movimentações recentes" />
-        <DashboardListCardSkeleton title="Metas financeiras" withProgress />
+        <DashboardCard
+          title="Entradas e saídas por mês"
+          subtitle="Todas as contas • últimos 12 meses"
+        >
+          <div className="mt-4">
+            <ChartSkeleton variant="line" />
+          </div>
+        </DashboardCard>
       </section>
     </div>
   );
