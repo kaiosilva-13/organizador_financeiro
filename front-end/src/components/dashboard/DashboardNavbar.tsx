@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useNavigate } from "react-router-dom";
 
-import { Bell, Menu, Settings, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 
 import logoImg from "../../assets/logo_projeto.png";
 import { clearCachedUserName } from "../../hooks/useAuthenticatedUser";
@@ -93,23 +93,6 @@ function DashboardNavbar({
         </nav>
 
         <div className="flex flex-1 items-center justify-end gap-1.5">
-          <button
-            type="button"
-            aria-label="Configurações"
-            className="rounded-full p-2 text-indigo-100/80 transition hover:bg-white/10 hover:text-white"
-          >
-            <Settings size={20} />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Notificações"
-            className="relative rounded-full p-2 text-indigo-100/80 transition hover:bg-white/10 hover:text-white"
-          >
-            <Bell size={20} />
-            <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#635BFF]" />
-          </button>
-
           {isLoadingUser ? (
             <span
               role="status"

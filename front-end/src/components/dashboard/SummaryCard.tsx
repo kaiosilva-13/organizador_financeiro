@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
+import Skeleton from "../ui/Skeleton";
+
 type SummaryCardTone = "brand" | "positive" | "negative" | "neutral";
 
 type SummaryCardProps = {
@@ -9,6 +11,8 @@ type SummaryCardProps = {
   placeholder?: string;
   hint: string;
   tone?: SummaryCardTone;
+  /** Exibe o skeleton do valor enquanto o indicador é carregado. */
+  isLoading?: boolean;
 };
 
 const toneClasses: Record<SummaryCardTone, string> = {
@@ -31,11 +35,15 @@ function SummaryCard({
   placeholder = "Sem lançamentos",
   hint,
   tone = "brand",
+  isLoading = false,
 }: SummaryCardProps) {
   const hasValue = typeof value === "number";
 
   return (
-    <article className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md">
+    <article
+      aria-busy={isLoading}
+      className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md"
+    >
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm font-semibold text-black">{label}</span>
 
@@ -46,13 +54,19 @@ function SummaryCard({
         </span>
       </div>
 
-      <p
-        className={`mt-4 text-2xl font-bold ${
-          hasValue ? "text-slate-900" : "text-slate-400"
-        }`}
-      >
-        {hasValue ? formatCurrency(value) : placeholder}
-      </p>
+      {isLoading ? (
+        <div role="status" aria-label={`Carregando ${label.toLowerCase()}`}>
+          <Skeleton className="mt-4 h-8 w-32" />
+        </div>
+      ) : (
+        <p
+          className={`mt-4 text-2xl font-bold ${
+            hasValue ? "text-slate-900" : "text-slate-400"
+          }`}
+        >
+          {hasValue ? formatCurrency(value) : placeholder}
+        </p>
+      )}
 
       <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{hint}</p>
     </article>
