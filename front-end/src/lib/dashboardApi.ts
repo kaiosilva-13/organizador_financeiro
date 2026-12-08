@@ -45,8 +45,9 @@ import { API_URL } from "../services/api";
  * - O saldo disponível NÃO faz parte deste contrato. Ele continua vindo de
  *   `GET /accounts` (`conta_financeira.saldo_atual`) e o card já está pronto.
  *
- * Enquanto o endpoint não existir, a Visão Geral mantém os cards de receitas,
- * despesas e resultado do mês sem valor ("Sem lançamentos").
+ * Enquanto a requisição está em andamento, os cards de receitas, despesas e
+ * resultado do mês exibem skeleton; em caso de erro, ficam sem valor
+ * ("Sem lançamentos").
  */
 
 async function request<T>(path: string): Promise<T> {
