@@ -9,6 +9,7 @@ import { FixedExpensesModule } from './fixed-expenses/fixed-expenses.module';
 import { AdminModule } from './admin/admin.module';
 import { PurchasesModule } from './purchases/purchases.module';
 import { GoalsModule } from './goals/goals.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { GoalsModule } from './goals/goals.module';
     AdminModule,
     PurchasesModule,
     GoalsModule,
+    DashboardModule,
   ],
 })
 export class AppModule {}
