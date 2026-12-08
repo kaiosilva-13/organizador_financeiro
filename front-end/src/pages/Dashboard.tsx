@@ -28,8 +28,10 @@ import {
   getCachedAccounts,
   shouldWaitForAccounts,
 } from "../lib/accountsCache";
+import { fetchDashboardSummary } from "../lib/dashboardApi";
 import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import type { Account, NewAccountInput } from "../types/account";
+import type { DashboardSummary } from "../types/dashboard";
 
 export type TransactionType = "income" | "expense";
 
@@ -74,6 +76,20 @@ function Dashboard() {
   const [categories] = useState<CategorySummary[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
+
+  /**
+   * Resumo dos indicadores de receitas, despesas e resultado do mês.
+   *
+   * Guarda também o `accountId` consultado para que o painel nunca exiba, nem
+   * por um instante, o resumo da conta anterior ao trocar de conta.
+   *
+   * O saldo disponível não usa este estado: ele continua vindo de
+   * `GET /accounts` e o card permanece com a lógica atual.
+   */
+  const [summaryState, setSummaryState] = useState<{
+    accountId: string;
+    data: DashboardSummary;
+  } | null>(null);
 
   /**
    * Estado local de contas.
@@ -150,6 +166,9 @@ function Dashboard() {
       try {
         const token = localStorage.getItem("access_token");
 
+        // Este endpoint alimenta as listas da Visão Geral (movimentações
+        // recentes, compras e metas). O resumo dos cards usa
+        // GET /dashboard/summary (ver efeito abaixo).
         const response = await fetch(`${API_URL}/dashboard/overview`, {
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         });
@@ -183,7 +202,67 @@ function Dashboard() {
     };
   }, []);
 
-  const { balance, income, expenses, monthResult } = useMemo(() => {
+  const activeAccount = accounts[activeAccountIndex] ?? accounts[0] ?? null;
+  const activeAccountId = activeAccount?.id;
+
+  /**
+   * Busca o resumo da conta selecionada no painel.
+   *
+   * TODO [BACKEND]: implementar `GET /dashboard/summary?accountId=:id`.
+   * O contrato completo (campos, regras de soma, período e autorização) está
+   * documentado em `front-end/src/lib/dashboardApi.ts`.
+   *
+   * O card de saldo disponível não é alterado por este efeito: ele continua
+   * usando `GET /accounts` (ver `availableBalance` abaixo).
+   */
+  useEffect(() => {
+    if (!activeAccountId) {
+      return;
+    }
+
+    const accountId = activeAccountId;
+    let isCurrent = true;
+
+    async function loadSummary() {
+      try {
+        const data = await fetchDashboardSummary(accountId);
+
+        if (isCurrent) {
+          setSummaryState({ accountId, data });
+        }
+      } catch (error) {
+        if (isCurrent) {
+          setSummaryState(null);
+          console.error(
+            "Não foi possível carregar o resumo da Visão Geral. " +
+              "Verifique se o endpoint GET /dashboard/summary está implementado. " +
+              "Contrato esperado em front-end/src/lib/dashboardApi.ts.",
+            error,
+          );
+        }
+      }
+    }
+
+    loadSummary();
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [activeAccountId]);
+
+  // Só usa o resumo se ele pertence à conta atualmente selecionada.
+  // A checagem de `summaryState` e `activeAccountId` evita comparar dois
+  // `undefined` (sem conta ativa e sem resumo) e tentar ler `null.data`.
+  const summary =
+    summaryState && activeAccountId && summaryState.accountId === activeAccountId
+      ? summaryState.data
+      : null;
+
+  /**
+   * O card de saldo disponível continua usando a mesma regra já existente.
+   * Os demais indicadores vêm do resumo carregado via back-end.
+   */
+  const { balance } = useMemo(() => {
     const totalIncome = transactions
       .filter((item) => item.type === "income")
       .reduce((sum, item) => sum + item.amount, 0);
@@ -193,12 +272,15 @@ function Dashboard() {
       .reduce((sum, item) => sum + item.amount, 0);
 
     return {
-      income: transactions.length > 0 ? totalIncome : null,
-      expenses: transactions.length > 0 ? totalExpenses : null,
       balance: transactions.length > 0 ? totalIncome - totalExpenses : null,
-      monthResult: transactions.length > 0 ? totalIncome - totalExpenses : null,
     };
   }, [transactions]);
+
+  // Receitas, despesas e resultado do mês vêm do back-end. Enquanto o
+  // endpoint não estiver disponível, os cards permanecem sem valor.
+  const income = summary?.income ?? null;
+  const expenses = summary?.expenses ?? null;
+  const monthResult = summary?.monthResult ?? null;
 
   const hasAccounts = accounts.length > 0;
 
@@ -214,8 +296,6 @@ function Dashboard() {
   const hasGoals = goals.length > 0;
 
   // O saldo já vem calculado do servidor (GET /accounts).
-  const activeAccount = accounts[activeAccountIndex] ?? accounts[0] ?? null;
-
   const availableBalance =
     transactions.length > 0 ? balance : (activeAccount?.balance ?? null);
 
@@ -446,6 +526,8 @@ function Dashboard() {
             </section>
 
             <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+              {/* Card de saldo disponível: mantido como está, com dados de
+                  GET /accounts. */}
               <SummaryCard
                 label="Saldo disponível"
                 icon={Wallet}
@@ -454,12 +536,15 @@ function Dashboard() {
                 hint="Suas informações aparecerão aqui após o primeiro lançamento."
               />
 
+              {/* Receitas, despesas e resultado do mês: valores de
+                  GET /dashboard/summary?accountId=... (contrato em
+                  lib/dashboardApi.ts). */}
               <SummaryCard
                 label="Receitas"
                 icon={TrendingDown}
                 tone="positive"
                 value={income}
-                hint="Registre suas entradas para acompanhar o total recebido."
+                hint="Total recebido na conta selecionada no mês."
               />
 
               <SummaryCard
@@ -467,7 +552,7 @@ function Dashboard() {
                 icon={TrendingUp}
                 tone="negative"
                 value={expenses}
-                hint="Registre suas saídas para acompanhar o total gasto."
+                hint="Total gasto na conta selecionada no mês."
               />
 
               <SummaryCard
@@ -475,7 +560,7 @@ function Dashboard() {
                 icon={Scale}
                 tone="neutral"
                 value={monthResult}
-                hint="A diferença entre receitas e despesas do mês aparecerá aqui."
+                hint="Diferença entre receitas e despesas do mês na conta selecionada."
               />
             </section>
 
