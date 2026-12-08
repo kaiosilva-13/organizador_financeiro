@@ -31,6 +31,19 @@ import { DASHBOARD_NAV_ITEMS } from "../lib/navigation";
 import type { Account, NewAccountInput } from "../types/account";
 import type { DashboardSummary } from "../types/dashboard";
 
+/**
+ * Resultado do resumo mensal da conta selecionada.
+ *
+ * Enquanto não houver um resultado para a conta ativa, o painel entende que a
+ * requisição está em andamento e exibe skeleton. O `accountId` acompanha cada
+ * resultado para que o painel nunca exiba, nem por um instante, o resumo da
+ * conta anterior ao trocar de conta. O status `"error"` mantém o placeholder
+ * "Sem lançamentos".
+ */
+type SummaryState =
+  | { accountId: string; status: "success"; data: DashboardSummary }
+  | { accountId: string; status: "error" };
+
 function Dashboard() {
   const { userName, isLoading: isLoadingProfile } = useAuthenticatedUser();
   const [activeNav, setActiveNav] = useState("overview");
@@ -59,16 +72,10 @@ function Dashboard() {
   /**
    * Resumo dos indicadores de receitas, despesas e resultado do mês.
    *
-   * Guarda também o `accountId` consultado para que o painel nunca exiba, nem
-   * por um instante, o resumo da conta anterior ao trocar de conta.
-   *
    * O saldo disponível não usa este estado: ele continua vindo de
    * `GET /accounts` e o card permanece com a lógica atual.
    */
-  const [summaryState, setSummaryState] = useState<{
-    accountId: string;
-    data: DashboardSummary;
-  } | null>(null);
+  const [summaryState, setSummaryState] = useState<SummaryState | null>(null);
 
   /**
    * Estado local de contas.
@@ -162,11 +169,11 @@ function Dashboard() {
         const data = await fetchDashboardSummary(accountId);
 
         if (isCurrent) {
-          setSummaryState({ accountId, data });
+          setSummaryState({ accountId, status: "success", data });
         }
       } catch (error) {
         if (isCurrent) {
-          setSummaryState(null);
+          setSummaryState({ accountId, status: "error" });
           console.error(
             "Não foi possível carregar o resumo da Visão Geral. " +
               "Verifique se o endpoint GET /dashboard/summary está implementado. " +
@@ -188,12 +195,21 @@ function Dashboard() {
   // A checagem de `summaryState` e `activeAccountId` evita comparar dois
   // `undefined` (sem conta ativa e sem resumo) e tentar ler `null.data`.
   const summary =
-    summaryState && activeAccountId && summaryState.accountId === activeAccountId
+    summaryState !== null &&
+    activeAccountId !== undefined &&
+    summaryState.accountId === activeAccountId &&
+    summaryState.status === "success"
       ? summaryState.data
       : null;
 
-  // Receitas, despesas e resultado do mês vêm do back-end. Enquanto o
-  // endpoint não estiver disponível, os cards permanecem sem valor.
+  // Na primeira carga e na troca de conta ainda não há resultado para a conta
+  // ativa; os cards usam skeleton até a resposta. Em caso de erro o estado é
+  // `"error"` e o placeholder "Sem lançamentos" volta a aparecer.
+  const isSummaryLoading =
+    activeAccountId !== undefined &&
+    (summaryState === null || summaryState.accountId !== activeAccountId);
+
+  // Receitas, despesas e resultado do mês vêm do back-end.
   const income = summary?.income ?? null;
   const expenses = summary?.expenses ?? null;
   const monthResult = summary?.monthResult ?? null;
@@ -451,6 +467,7 @@ function Dashboard() {
                 icon={TrendingDown}
                 tone="positive"
                 value={income}
+                isLoading={isSummaryLoading}
                 hint="Total recebido na conta selecionada no mês."
               />
 
@@ -459,6 +476,7 @@ function Dashboard() {
                 icon={TrendingUp}
                 tone="negative"
                 value={expenses}
+                isLoading={isSummaryLoading}
                 hint="Total gasto na conta selecionada no mês."
               />
 
@@ -467,6 +485,7 @@ function Dashboard() {
                 icon={Scale}
                 tone="neutral"
                 value={monthResult}
+                isLoading={isSummaryLoading}
                 hint="Diferença entre receitas e despesas do mês na conta selecionada."
               />
             </section>
