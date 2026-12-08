@@ -251,8 +251,12 @@ function Dashboard() {
   }, [activeAccountId]);
 
   // Só usa o resumo se ele pertence à conta atualmente selecionada.
+  // A checagem de `summaryState` e `activeAccountId` evita comparar dois
+  // `undefined` (sem conta ativa e sem resumo) e tentar ler `null.data`.
   const summary =
-    summaryState?.accountId === activeAccountId ? summaryState.data : null;
+    summaryState && activeAccountId && summaryState.accountId === activeAccountId
+      ? summaryState.data
+      : null;
 
   /**
    * O card de saldo disponível continua usando a mesma regra já existente.
