@@ -198,6 +198,12 @@ function MonthlyCashflowChart({
                   axisLine={false}
                 />
 
+                {/*
+                  Sem `allowEscapeViewBox`: o Recharts mantém o tooltip dentro
+                  da área do gráfico. Perto da borda direita (ex.: dezembro),
+                  ele passa a abrir para a esquerda em vez de estourar a
+                  largura da página e exigir rolagem horizontal.
+                */}
                 <Tooltip
                   content={<CashflowTooltip />}
                   cursor={{
@@ -205,7 +211,6 @@ function MonthlyCashflowChart({
                     strokeWidth: 1,
                     strokeDasharray: "4 4",
                   }}
-                  allowEscapeViewBox={{ x: true, y: true }}
                   isAnimationActive={false}
                 />
 

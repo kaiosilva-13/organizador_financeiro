@@ -262,10 +262,14 @@ function ExpensesByCategoryChart({
                   axisLine={false}
                 />
 
+                {/*
+                  Sem `allowEscapeViewBox`: o tooltip é contido na área do
+                  gráfico, evitando overflow horizontal ao passar o mouse nas
+                  barras mais longas.
+                */}
                 <Tooltip
                   content={<CategoryTooltip totalExpenses={totalExpenses} />}
                   cursor={{ fill: "rgba(79, 38, 233, 0.06)" }}
-                  allowEscapeViewBox={{ x: true, y: true }}
                   isAnimationActive={false}
                 />
 
