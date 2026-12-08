@@ -165,9 +165,13 @@ function VerifyCode() {
       }
       navigate("/nova-senha", { state: { email, code: fullCode } });
 
-    } catch (error: any) {
+    } catch (error) {
       console.error("Erro na validação do código:", error);
-      alert(error.message || "Erro ao validar o código.");
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Erro ao validar o código.",
+      );
     }
  }
   return (
