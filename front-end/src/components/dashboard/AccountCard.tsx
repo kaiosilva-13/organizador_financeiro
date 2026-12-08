@@ -58,7 +58,11 @@ function AccountCard({
   onDelete,
 }: AccountCardProps) {
   const canSwitch = totalAccounts > 1;
-  const AccountIcon = account ? accountTypeIcons[account.type] : Wallet;
+  // Tipos legados ou desconhecidos (ex.: "Corrente" vindo de dados antigos)
+  // usam o ícone padrão em vez de quebrar a renderização.
+  const AccountIcon = account
+    ? (accountTypeIcons[account.type] ?? Wallet)
+    : Wallet;
   const switchLabel = canSwitch
     ? "Alternar conta exibida"
     : "Cadastre outra conta para alternar";
