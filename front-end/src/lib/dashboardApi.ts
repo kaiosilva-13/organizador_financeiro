@@ -194,12 +194,14 @@ export async function fetchExpensesByCategory(
 
   const categories = (Array.isArray(data.categories) ? data.categories : [])
     .map((item) => ({
-      categoryId: String(item.categoryId ?? ""),
+      // Despesas sem categoria (categoria removida) não podem ser descartadas:
+      // elas continuam somando no total do mês.
+      categoryId: String(item.categoryId ?? "uncategorized"),
       name: item.name?.trim() || "Sem categoria",
       color: item.color || "#64748B",
       amount: toNumber(item.amount),
     }))
-    .filter((item) => item.categoryId && item.amount > 0)
+    .filter((item) => item.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 
   const summedAmount = categories.reduce(
