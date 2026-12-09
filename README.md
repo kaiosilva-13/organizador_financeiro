@@ -3,7 +3,7 @@
 > **Projeto Integrador I** — Curso Superior de Tecnologia em Sistemas para Internet (4º Período)  
 > **Instituição:** Instituto Federal de Educação, Ciência e Tecnologia do Rio Grande do Norte (IFRN) — *Campus* Currais Novos  
 > **Orientador:** Prof. Me. Francisco Braulio Silva de Oliveira  
-> **Acesso ao Sistema (Deploy):** [https://organizae-ifcn.vercel.app/](https://organizae-ifcn.vercel.app/)
+> **Acesso ao Sistema (Deploy):** https://organizae-ifcn.vercel.app/
 
 ---
 
@@ -15,13 +15,13 @@ O **Organizaê** é um sistema web para gerenciamento financeiro pessoal. O proj
 
 ## ✨ Funcionalidades Principais
 
-* **Autenticação e Segurança:** Cadastro e login com criptografia de senhas (`bcrypt`), controle de sessão via `JWT` e login social com **Google OAuth 2.0**.
-* **Contas e Categorias:** Organização personalizada de saldos por contas (carteira, banco, poupança) e categorização de movimentações.
-* **Movimentações Financeiras:** Registro de receitas e despesas com recálculo automático do saldo das contas vinculadas.
-* **Gastos Fixos Recorrentes:** Controle de despesas mensais com ativação/desativação sem perda do histórico anterior e alertas de vencimento por e-mail.
-* **Metas Financeiras:** Criação e acompanhamento visual do progresso de objetivos de economia.
-* **Compras Parceladas:** Gestão de compras de maior valor com controle automático do abatimento de parcelas.
-* **Dashboard Interativo:** Painel consolidado com resumo de saldos, gráficos comparativos por categoria e *insights* de educação financeira.
+* **Autenticação:** Cadastro e login seguro (JWT e Google OAuth 2.0).
+* **Contas e Categorias:** Organização personalizada de saldos e categorias.
+* **Movimentações:** Registro de receitas e despesas com recálculo automático de saldo.
+* **Gastos Fixos:** Controle de despesas recorrentes e alertas de vencimento por e-mail.
+* **Metas Financeiras:** Criação e acompanhamento visual de objetivos de economia.
+* **Compras Parceladas:** Gestão de compras a prazo com controle automático das parcelas.
+* **Dashboard:** Visão geral dos saldos, gráficos por categoria e *insights* financeiros.
 
 ---
 
